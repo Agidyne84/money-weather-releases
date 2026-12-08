@@ -259,7 +259,16 @@ export async function oneDriveUpload(filePath: string, data: Uint8Array): Promis
   const response = await graphFetch(`${driveItemUrl(decodeOneDrivePath(filePath))}:/content`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/octet-stream' },
-    body: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer,
+    // Must be a File, not an ArrayBuffer/Uint8Array: on Android, CapacitorHttp's
+    // fetch bridge has no ArrayBuffer branch — it JSON.stringifies the buffer and
+    // OneDrive receives literally "{}" (2 bytes). Uint8Array goes through a lossy
+    // UTF-8 decode that corrupts binary payloads. File bodies are base64-bridged
+    // and the native side writes the real bytes.
+    body: new File(
+      [data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer],
+      'backup.budgetbackup',
+      { type: 'application/octet-stream' },
+    ),
   })
   if (!response.ok) throw await graphError(response)
   const item = await response.json()
