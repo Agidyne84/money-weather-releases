@@ -1,7 +1,7 @@
 {
-    "version":  "1.1.109",
-    "versionCode":  10209,
-    "downloadUrl":  "https://github.com/Agidyne84/money-weather-releases/releases/download/v1.1.109/app-release.apk",
+    "version":  "1.1.110",
+    "versionCode":  10210,
+    "downloadUrl":  "https://github.com/Agidyne84/money-weather-releases/releases/download/v1.1.110/app-release.apk",
     "force":  false,
-    "releaseNotes":  "Picking a OneDrive file via the standard picker now shows a popup with options to connect OneDrive or pick a different file. Connect OneDrive now supports work/school accounts. Pages restore your scroll position when navigating back."
+    "releaseNotes":  "Sync v2 phase 2 groundwork: vault encryption (AES-256-GCM), OS-protected device keystore on desktop and Android, and the app lock timeout is now 15 minutes."
 }

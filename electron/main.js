@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const childProcess = require('child_process');
@@ -372,6 +372,57 @@ ipcMain.handle('fs:read', async (event, filePath) => {
 // App version
 ipcMain.handle('app:version', () => {
   return app.getVersion();
+});
+
+// ── OS-protected secret store (Sync v2 device keystore) ──────────────────────
+// Values are encrypted with Electron safeStorage (DPAPI on Windows) and kept in
+// a JSON map under userData, so the renderer can read vault secrets without the
+// UI lock being open.
+
+const secureStorePath = () => path.join(app.getPath('userData'), 'secure-store.json');
+
+async function readSecureStore() {
+  try {
+    return JSON.parse(await fs.promises.readFile(secureStorePath(), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+async function writeSecureStore(map) {
+  const tmp = secureStorePath() + '.tmp';
+  await fs.promises.writeFile(tmp, JSON.stringify(map));
+  await fs.promises.rename(tmp, secureStorePath());
+}
+
+ipcMain.handle('secure:set', async (event, key, value) => {
+  if (typeof key !== 'string' || typeof value !== 'string') return false;
+  if (!safeStorage.isEncryptionAvailable()) return false;
+  const map = await readSecureStore();
+  map[key] = safeStorage.encryptString(value).toString('base64');
+  await writeSecureStore(map);
+  return true;
+});
+
+ipcMain.handle('secure:get', async (event, key) => {
+  if (typeof key !== 'string' || !safeStorage.isEncryptionAvailable()) return null;
+  const map = await readSecureStore();
+  const b64 = map[key];
+  if (!b64) return null;
+  try {
+    return safeStorage.decryptString(Buffer.from(b64, 'base64'));
+  } catch {
+    return null;
+  }
+});
+
+ipcMain.handle('secure:remove', async (event, key) => {
+  if (typeof key !== 'string') return;
+  const map = await readSecureStore();
+  if (key in map) {
+    delete map[key];
+    await writeSecureStore(map);
+  }
 });
 
 // ── Auto-updater ─────────────────────────────────────────────────────────────

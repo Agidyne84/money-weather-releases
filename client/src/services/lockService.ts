@@ -11,7 +11,7 @@ const LOCK_SALT_KEY = 'app_lock_password_salt'
 const LOCK_LAST_AUTH_KEY = 'app_lock_last_authenticated'
 const BIOMETRIC_ENABLED_KEY = 'app_lock_biometric_enabled'
 const LOCK_SETUP_COMPLETE_KEY = 'app_lock_setup_complete'
-const LOCK_TIMEOUT_MINUTES = 5
+const LOCK_TIMEOUT_MINUTES = 15
 
 let bioAvailableCache: boolean | null = null
 

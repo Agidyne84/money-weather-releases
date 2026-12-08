@@ -19,6 +19,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getAppVersion: () => ipcRenderer.invoke('app:version'),
   getPlatform: () => process.platform,
 
+  // OS-protected secret store (Sync v2 device keystore)
+  secureSet: (key, value) => ipcRenderer.invoke('secure:set', key, value),
+  secureGet: (key) => ipcRenderer.invoke('secure:get', key),
+  secureRemove: (key) => ipcRenderer.invoke('secure:remove', key),
+
   // Auto-updater events
   onUpdateDownloadProgress: (callback) => ipcRenderer.on('update-download-progress', callback),
   onUpdateDownloaded: (callback) => ipcRenderer.on('update-downloaded', callback),
