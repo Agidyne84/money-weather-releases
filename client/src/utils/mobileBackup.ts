@@ -452,10 +452,36 @@ export async function resetMobileDatabase(): Promise<{ success: boolean; message
  * Verify that the provided passphrase can decrypt the given backup file.
  * Returns true if decryption succeeds without importing data.
  */
+/** Whether the bytes look like a Money Weather backup (encrypted BAPK or a
+ *  valid unencrypted JSON envelope). Used to distinguish "not a backup file"
+ *  from "wrong password" in the connect flow. */
+export function isValidBackupFile(fileBuffer: ArrayBuffer): boolean {
+  const fileBytes = new Uint8Array(fileBuffer)
+  if (fileBytes.length === 0) return false
+  if (arrayEquals(fileBytes.subarray(0, 4), MAGIC)) return true
+  try {
+    const envelope = JSON.parse(new TextDecoder().decode(fileBytes))
+    return validateEnvelope(envelope)
+  } catch {
+    return false
+  }
+}
+
+export function isEncryptedBackup(fileBuffer: ArrayBuffer): boolean {
+  const fileBytes = new Uint8Array(fileBuffer)
+  return arrayEquals(fileBytes.subarray(0, 4), MAGIC)
+}
+
 export async function verifyBackupPassword(fileBuffer: ArrayBuffer, passphrase: string): Promise<boolean> {
   const fileBytes = new Uint8Array(fileBuffer)
   if (!arrayEquals(fileBytes.subarray(0, 4), MAGIC)) {
-    return false
+    // Unencrypted backup — no password to verify; valid if it's an envelope.
+    try {
+      const envelope = JSON.parse(new TextDecoder().decode(fileBytes))
+      return validateEnvelope(envelope)
+    } catch {
+      return false
+    }
   }
   try {
     await decrypt(fileBytes, passphrase)

@@ -25,7 +25,7 @@ import {
   deleteStoredPassphrase,
   unlockPassphraseFromSecureStorage,
 } from '../services/securePassphrase'
-import { verifyBackupPassword, base64ToArrayBuffer } from '../utils/mobileBackup'
+import { verifyBackupPassword, isValidBackupFile, base64ToArrayBuffer } from '../utils/mobileBackup'
 import { closeDatabase } from '../services/database/mobileDb'
 import CloudFile from '../plugins/CloudFilePlugin'
 import {
@@ -88,6 +88,7 @@ const CloudSyncSettings: React.FC = () => {
   const [odError, setOdError] = useState<string | null>(null)
   const [odQuota, setOdQuota] = useState<{ used: number; total: number; remaining: number } | null>(null)
   const [odSafWarning, setOdSafWarning] = useState<'select' | 'create' | null>(null)
+  const [odNewFileName, setOdNewFileName] = useState(BACKUP_FILE_NAME)
 
 
   const displayFilePath = (path: string | null, displayName?: string | null) => {
@@ -474,8 +475,7 @@ const CloudSyncSettings: React.FC = () => {
   }
 
   const handleOneDriveCreateHere = () => {
-    const entered = prompt(`Name for the new backup file in "OneDrive${odPath ? `/${odPath}` : ''}":`, BACKUP_FILE_NAME)
-    const fileName = (entered || BACKUP_FILE_NAME).trim() || BACKUP_FILE_NAME
+    const fileName = (odNewFileName || BACKUP_FILE_NAME).trim() || BACKUP_FILE_NAME
     const fullPath = odPath ? `${odPath}/${fileName}` : fileName
     setOdBrowserOpen(false)
     setPendingFileBuffer(null)
@@ -529,6 +529,25 @@ const CloudSyncSettings: React.FC = () => {
         const data = await electronAPI.readFile(pendingFileName)
         const uint8 = data instanceof Uint8Array ? data : new Uint8Array(data)
         buffer = uint8.buffer.slice(uint8.byteOffset, uint8.byteOffset + uint8.byteLength)
+      }
+
+      if (!isValidBackupFile(buffer)) {
+        // Not a backup at all — no point retrying the password. Close the modal
+        // so the user can pick a different file.
+        setShowPasswordModal(false)
+        setPendingFileName(null)
+        setPendingDisplayName(null)
+        setPassword('')
+        setConfirmPassword('')
+        setMessage({
+          type: 'error',
+          text: buffer.byteLength === 0
+            ? 'That file is empty — it isn\u2019t a Money Weather backup. Use "New backup file here" to create one instead.'
+            : 'That file isn\u2019t a valid Money Weather backup. Pick a .budgetbackup file created by the app.',
+        })
+        setLoading(false)
+        setPendingAction(null)
+        return
       }
 
       const ok = await verifyBackupPassword(buffer, password)
@@ -1279,19 +1298,29 @@ const CloudSyncSettings: React.FC = () => {
               )}
             </div>
 
-            <div className="flex gap-2">
-              <button
-                onClick={handleOneDriveCreateHere}
-                className="flex-1 px-4 py-2 bg-blue-600 text-white text-sm rounded-md hover:bg-blue-700"
-              >
-                New backup file here
-              </button>
-              <button
-                onClick={() => setOdBrowserOpen(false)}
-                className="px-4 py-2 bg-gray-100 text-gray-700 text-sm rounded-md hover:bg-gray-200"
-              >
-                Cancel
-              </button>
+            <div className="space-y-2">
+              <input
+                type="text"
+                value={odNewFileName}
+                onChange={e => setOdNewFileName(e.target.value)}
+                placeholder={BACKUP_FILE_NAME}
+                className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+              />
+              <div className="flex gap-2">
+                <button
+                  onClick={handleOneDriveCreateHere}
+                  disabled={!odNewFileName.trim()}
+                  className="flex-1 px-4 py-2 bg-blue-600 text-white text-sm rounded-md hover:bg-blue-700 disabled:opacity-50"
+                >
+                  New backup file here
+                </button>
+                <button
+                  onClick={() => setOdBrowserOpen(false)}
+                  className="px-4 py-2 bg-gray-100 text-gray-700 text-sm rounded-md hover:bg-gray-200"
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
           </div>
         </div>
