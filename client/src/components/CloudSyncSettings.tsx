@@ -18,7 +18,6 @@ import {
 } from '../services/syncEngine'
 import {
   hasStoredPassphrase,
-  storePassphrase,
   storePassphraseSecurely,
   getSessionPassphrase,
   setSessionPassphrase,
@@ -40,8 +39,6 @@ import {
   oneDriveQuota,
   type OneDriveItem,
 } from '../services/oneDriveProvider'
-import AppLock from './AppLock'
-
 const isNative = Capacitor.isNativePlatform()
 const BACKUP_FILE_NAME = 'cloud-backup.budgetbackup'
 const isTreePath = (path: string): boolean => path.startsWith('treefile:')
@@ -70,9 +67,7 @@ const CloudSyncSettings: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [passwordModalContext, setPasswordModalContext] = useState<PasswordModalContext>('create')
-  const [pendingAction, setPendingAction] = useState<'force-pull' | 'force-push' | 'save-password' | 'verify-file' | null>(null)
-  const [showAppLock, setShowAppLock] = useState(false)
-  const [appLockAction, setAppLockAction] = useState<'save-password' | 'verify-file' | 'unlock-sync'>('save-password')
+  const [pendingAction, setPendingAction] = useState<'force-pull' | 'force-push' | 'save-password' | null>(null)
   const [cloudFileInfo, setCloudFileInfo] = useState<{ modifiedAt: string | null; size: number | null }>({ modifiedAt: null, size: null })
   const [fileMissing, setFileMissing] = useState(false)
   const [fileStatus, setFileStatus] = useState<string>('')
@@ -83,7 +78,6 @@ const CloudSyncSettings: React.FC = () => {
   const [pendingDisplayName, setPendingDisplayName] = useState<string | null>(null)
   const [verifyError, setVerifyError] = useState(false)
   const [fileWarning, setFileWarning] = useState<string | null>(null)
-  const [setupPin, setSetupPin] = useState('')
 
   // OneDrive browser modal
   const [odConnected, setOdConnected] = useState(false)
@@ -128,7 +122,7 @@ const CloudSyncSettings: React.FC = () => {
     setSettings(s)
     const hp = await hasStoredPassphrase()
     setHasPassword(hp)
-    setOdConnected(isNative ? await isOneDriveConnected() : false)
+    setOdConnected(await isOneDriveConnected())
     if (s.enabled && s.filePath) {
       const status = await checkCloudSyncStatus(s.filePath)
       const isMissing = status === 'missing'
@@ -176,7 +170,6 @@ const CloudSyncSettings: React.FC = () => {
             setFileWarning(pending.warning || null)
             setPassword('')
             setConfirmPassword('')
-            setSetupPin('')
             setVerifyError(false)
             setPasswordModalContext(pending.stage === 'create-new' ? 'create-new' : 'verify-existing')
             setShowPasswordModal(true)
@@ -252,7 +245,6 @@ const CloudSyncSettings: React.FC = () => {
           setPendingFileName(filePath)
           setPassword('')
           setConfirmPassword('')
-          setSetupPin('')
           setVerifyError(false)
           setPasswordModalContext('verify-existing')
           setShowPasswordModal(true)
@@ -327,7 +319,6 @@ const CloudSyncSettings: React.FC = () => {
     setPendingDisplayName(pick.name || null)
     setPassword('')
     setConfirmPassword('')
-    setSetupPin('')
     setVerifyError(false)
     setPasswordModalContext(isEmpty ? 'create-new' : 'verify-existing')
     setShowPasswordModal(true)
@@ -352,7 +343,6 @@ const CloudSyncSettings: React.FC = () => {
         setPasswordModalContext('create-new')
         setPassword('')
         setConfirmPassword('')
-        setSetupPin('')
         setVerifyError(false)
         setShowPasswordModal(true)
       } else {
@@ -363,7 +353,6 @@ const CloudSyncSettings: React.FC = () => {
           setPasswordModalContext('create-new')
           setPassword('')
           setConfirmPassword('')
-          setSetupPin('')
           setVerifyError(false)
           setShowPasswordModal(true)
         }
@@ -398,7 +387,6 @@ const CloudSyncSettings: React.FC = () => {
       setPasswordModalContext('create-new')
       setPassword('')
       setConfirmPassword('')
-      setSetupPin('')
       setVerifyError(false)
       setShowPasswordModal(true)
     } catch (err) {
@@ -414,10 +402,9 @@ const CloudSyncSettings: React.FC = () => {
 
   /* ─── OneDrive (direct Microsoft Graph connection) ───
    * Bypasses Android SAF entirely — the OneDrive DocumentsProvider caches writes
-   * locally and never reliably uploads them. Signing in here stores a refresh
-   * token in secure storage; pushes and pulls then go straight to the real cloud
-   * file. The desktop app syncs the same file by pointing its backup path at the
-   * matching file in its local OneDrive folder. */
+   * locally and never reliably uploads them. Signing in stores a refresh token
+   * in the OS-protected keystore; pushes and pulls then go straight to the real
+   * cloud file via Microsoft Graph on both mobile and desktop. */
   const loadOneDriveFolder = async (path: string) => {
     setOdLoading(true)
     setOdError(null)
@@ -481,7 +468,6 @@ const CloudSyncSettings: React.FC = () => {
     setPendingDisplayName(displayName)
     setPassword('')
     setConfirmPassword('')
-    setSetupPin('')
     setVerifyError(false)
     setPasswordModalContext('verify-existing')
     setShowPasswordModal(true)
@@ -498,7 +484,6 @@ const CloudSyncSettings: React.FC = () => {
     setFileWarning(null)
     setPassword('')
     setConfirmPassword('')
-    setSetupPin('')
     setVerifyError(false)
     setPasswordModalContext('create-new')
     setShowPasswordModal(true)
@@ -511,16 +496,10 @@ const CloudSyncSettings: React.FC = () => {
       setMessage({ type: 'error', text: 'Passwords do not match.' })
       return
     }
-
-    // Close password modal and show App Lock for identity verification.
-    // Actual file verification and saving happen after successful unlock.
-    setShowPasswordModal(false)
-    setAppLockAction('verify-file')
-    setPendingAction('verify-file')
-    setShowAppLock(true)
+    await saveVerifiedFile()
   }
 
-  const saveVerifiedFile = async (pin?: string) => {
+  const saveVerifiedFile = async () => {
     if (!pendingFileName || !password) return
     setLoading(true)
     setVerifyError(false)
@@ -529,7 +508,7 @@ const CloudSyncSettings: React.FC = () => {
       let buffer: ArrayBuffer
       if (pendingFileBuffer) {
         buffer = pendingFileBuffer
-      } else if (isNative && isOneDrivePath(pendingFileName)) {
+      } else if (isOneDrivePath(pendingFileName)) {
         buffer = await oneDriveDownload(pendingFileName)
       } else if (isNative && isTreePath(pendingFileName)) {
         const ref = JSON.parse(decodeURIComponent(pendingFileName.slice('treefile:'.length)))
@@ -554,13 +533,10 @@ const CloudSyncSettings: React.FC = () => {
 
       const ok = await verifyBackupPassword(buffer, password)
       if (ok) {
-        // Store passphrase: encrypted with PIN if available, otherwise in the
-        // OS secure store so biometric unlock can recover it later.
-        if (pin) {
-          await storePassphrase(pin, password)
-        } else {
-          await storePassphraseSecurely(password)
-        }
+        // Store the passphrase in the OS secure store — no PIN needed. On the
+        // next PIN unlock, unlockPassphrase self-heals a PIN-wrapped SMK so
+        // PIN recovery keeps working without prompting here.
+        await storePassphraseSecurely(password)
         setHasPassword(true)
 
         // Save the file path
@@ -588,28 +564,22 @@ const CloudSyncSettings: React.FC = () => {
         setPendingDisplayName(null)
         setPassword('')
         setConfirmPassword('')
-        setSetupPin('')
         setFileWarning(null)
-        setShowAppLock(false)
+        setShowPasswordModal(false)
         setMessage({ type: 'success', text: 'Backup file verified and saved.' })
         await Preferences.remove({ key: 'cloud_sync_pending_verify' })
         loadSettings()
       } else {
         setVerifyError(true)
-        setShowAppLock(false)
-        setShowPasswordModal(true)
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       setMessage({ type: 'error', text: msg })
       setVerifyError(true)
-      setShowAppLock(false)
-      setShowPasswordModal(true)
       console.error('[CloudSync] verify failed:', err)
     } finally {
       setLoading(false)
       setPendingAction(null)
-      setAppLockAction('save-password')
     }
   }
 
@@ -622,15 +592,13 @@ const CloudSyncSettings: React.FC = () => {
       setMessage({ type: 'error', text: 'Passwords do not match.' })
       return
     }
-    if (!setupPin) {
-      setMessage({ type: 'error', text: 'Please enter your app PIN.' })
-      return
-    }
     if (!pendingFileName) return
 
     setLoading(true)
     try {
-      await storePassphrase(setupPin, password)
+      // Store via the OS secure store — no PIN needed; PIN-unlock recovery is
+      // self-healing on the next unlock.
+      await storePassphraseSecurely(password)
       setHasPassword(true)
 
       // Save the file path and display name
@@ -651,7 +619,6 @@ const CloudSyncSettings: React.FC = () => {
       // Clean up
       setPassword('')
       setConfirmPassword('')
-      setSetupPin('')
       setShowPasswordModal(false)
       setPendingFileName(null)
     } catch (err) {
@@ -662,16 +629,6 @@ const CloudSyncSettings: React.FC = () => {
       setLoading(false)
     }
   }
-
-  const handleAppLockUnlock = useCallback(() => {
-    if (appLockAction === 'verify-file') {
-      saveVerifiedFile()
-      return
-    }
-    setShowAppLock(false)
-    setPendingAction(null)
-    setAppLockAction('save-password')
-  }, [appLockAction])
 
   // Convert ArrayBuffer to base64 without hitting JS argument limit
   const arrayBufferToBase64 = (buffer: ArrayBuffer): string => {
@@ -698,30 +655,6 @@ const CloudSyncSettings: React.FC = () => {
       // Directory may already exist
     }
   }
-
-
-  const handleAppLockUnlockWithPin = useCallback(async (pin: string) => {
-    if (!pendingAction) return
-    setLoading(true)
-    try {
-      if (appLockAction === 'verify-file') {
-        // App Lock passed — now verify the backup password and save everything
-        await saveVerifiedFile(pin)
-        return
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      setMessage({ type: 'error', text: msg })
-      console.error('[CloudSync] AppLock unlock failed:', err)
-    } finally {
-      if (appLockAction !== 'verify-file') {
-        setLoading(false)
-        setPendingAction(null)
-        setShowAppLock(false)
-      }
-    }
-  }, [appLockAction, pendingAction])
-
   const handleForcePull = async () => {
     if (!settings.filePath) {
       setMessage({ type: 'error', text: 'Please set a cloud backup file path first.' })
@@ -846,7 +779,6 @@ const CloudSyncSettings: React.FC = () => {
     setHasPassword(false)
     setPassword('')
     setConfirmPassword('')
-    setSetupPin('')
     setVerifyError(false)
     setPasswordModalContext('sync-password')
     setPendingAction(null)
@@ -866,7 +798,7 @@ const CloudSyncSettings: React.FC = () => {
       // wrong password from overwriting the cloud backup (push) or producing a
       // confusing decryption error during the sync itself.
       let buffer: ArrayBuffer
-      if (isNative && isOneDrivePath(settings.filePath)) {
+      if (isOneDrivePath(settings.filePath)) {
         buffer = await oneDriveDownload(settings.filePath)
       } else if (isNative && isTreePath(settings.filePath)) {
         const ref = JSON.parse(decodeURIComponent(settings.filePath.slice('treefile:'.length)))
@@ -902,7 +834,6 @@ const CloudSyncSettings: React.FC = () => {
       setShowPasswordModal(false)
       setPassword('')
       setConfirmPassword('')
-      setSetupPin('')
 
       if (pendingAction === 'force-pull') {
         await runForcePull()
@@ -1049,20 +980,18 @@ const CloudSyncSettings: React.FC = () => {
               </button>
             </div>
 
-            {isNative && (
-              <div className="space-y-1">
-                <button
-                  onClick={handleConnectOneDrive}
-                  disabled={loading}
-                  className="w-full px-3 py-1.5 text-sm bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50"
-                >
-                  Connect OneDrive
-                </button>
-                {odConnected && (
-                  <p className="text-xs text-green-600">Microsoft account connected</p>
-                )}
-              </div>
-            )}
+            <div className="space-y-1">
+              <button
+                onClick={handleConnectOneDrive}
+                disabled={loading}
+                className="w-full px-3 py-1.5 text-sm bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50"
+              >
+                Connect OneDrive
+              </button>
+              {odConnected && (
+                <p className="text-xs text-green-600">Microsoft account connected</p>
+              )}
+            </div>
 
             {isNative && (
               <p className="text-xs text-gray-400">
@@ -1215,27 +1144,10 @@ const CloudSyncSettings: React.FC = () => {
               </div>
             )}
 
-            {passwordModalContext === 'create-new' && (
-              <div className="space-y-1">
-                <label className="block text-xs font-medium text-gray-700">App PIN</label>
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  autoComplete="off"
-                  placeholder="Enter your app PIN"
-                  value={setupPin}
-                  onChange={e => setSetupPin(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
-                />
-                <p className="text-xs text-gray-500">Your app PIN is used to securely store the backup password.</p>
-              </div>
-            )}
-
             <div className="flex gap-2">
               <button
                 onClick={handlePasswordModalPrimary}
-                disabled={loading || !password || (showConfirmInModal && !confirmPassword) || (passwordModalContext === 'create-new' && !setupPin)}
+                disabled={loading || !password || (showConfirmInModal && !confirmPassword)}
                 className="flex-1 px-4 py-2 bg-blue-600 text-white text-sm rounded-md hover:bg-blue-700 disabled:opacity-50"
               >
                 {getPasswordModalButtonLabel()}
@@ -1245,7 +1157,6 @@ const CloudSyncSettings: React.FC = () => {
                   setShowPasswordModal(false)
                   setPassword('')
                   setConfirmPassword('')
-                  setSetupPin('')
                   setVerifyError(false)
                   setFileWarning(null)
                   await Preferences.remove({ key: 'cloud_sync_pending_verify' })
@@ -1384,22 +1295,6 @@ const CloudSyncSettings: React.FC = () => {
             </div>
           </div>
         </div>
-      )}
-
-      {/* Full-screen AppLock for password save */}
-      {showAppLock && (
-        <AppLock
-          onUnlock={handleAppLockUnlock}
-          onUnlockWithPin={handleAppLockUnlockWithPin}
-          onCancel={
-            appLockAction === 'verify-file'
-              ? () => {
-                  setShowAppLock(false)
-                  setShowPasswordModal(true)
-                }
-              : undefined
-          }
-        />
       )}
 
       {message && (

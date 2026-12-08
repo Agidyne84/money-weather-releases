@@ -24,6 +24,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   secureGet: (key) => ipcRenderer.invoke('secure:get', key),
   secureRemove: (key) => ipcRenderer.invoke('secure:remove', key),
 
+  // OAuth loopback sign-in + system browser (cloud providers on desktop)
+  oauthListen: () => ipcRenderer.invoke('oauth:listen'),
+  oauthWait: () => ipcRenderer.invoke('oauth:wait'),
+  oauthCancel: () => ipcRenderer.invoke('oauth:cancel'),
+  openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
+
   // Auto-updater events
   onUpdateDownloadProgress: (callback) => ipcRenderer.on('update-download-progress', callback),
   onUpdateDownloaded: (callback) => ipcRenderer.on('update-downloaded', callback),

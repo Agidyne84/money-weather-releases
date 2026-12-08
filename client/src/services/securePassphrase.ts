@@ -394,7 +394,24 @@ export async function unlockPassphrase(pin: string): Promise<boolean> {
     }
 
     const bundleJson = (await Preferences.get({ key: SMK_PIN_KEY })).value
-    if (!bundleJson) return false
+    if (!bundleJson) {
+      // No PIN-wrapped SMK (e.g. the passphrase was stored without a PIN via
+      // Connect OneDrive or biometric setup). Recover through the OS secure
+      // store, then create the PIN wrap so later PIN unlocks work directly.
+      const smkRaw = await getSMKSecurely()
+      if (!smkRaw) return false
+      const ok = await decryptPassphraseWithSMK(smkRaw)
+      if (ok) {
+        try {
+          const wrapped = await wrapSMKWithPin(smkRaw, pin)
+          await Preferences.set({ key: SMK_PIN_KEY, value: JSON.stringify(wrapped) })
+          console.log('[securePassphrase] Created PIN-wrapped SMK for future unlocks')
+        } catch (e) {
+          console.warn('[securePassphrase] Could not create PIN-wrapped SMK:', e)
+        }
+      }
+      return ok
+    }
 
     const bundle: PinWrappedBundle = JSON.parse(bundleJson)
     const smkRaw = await unwrapSMKWithPin(bundle, pin)

@@ -50,8 +50,8 @@ const PORT = process.env.PORT || 3001
 
 // Middleware
 app.use(cors())
-app.use(express.json({ limit: '10mb' }))
-app.use(express.urlencoded({ extended: true, limit: '10mb' }))
+app.use(express.json({ limit: '100mb' }))
+app.use(express.urlencoded({ extended: true, limit: '100mb' }))
 
 // Initialize database
 let db: Database
@@ -212,6 +212,37 @@ async function startServer() {
         res.json({ success: true, modifiedAt: stat.mtime.toISOString(), size: stat.size, hash })
       } catch (error) {
         console.error('[Sync Push] Error:', error)
+        res.status(500).json({ error: (error as Error).message })
+      }
+    })
+
+    // Buffer-based variants for transports that live in the renderer
+    // (e.g. OneDrive via Microsoft Graph): the renderer downloads/uploads the
+    // bytes, the server only encrypts/decrypts + imports/exports the database.
+    app.post('/api/sync/import-data', async (req: any, res: any) => {
+      try {
+        const { data, passphrase } = req.body
+        if (!data) {
+          return res.status(400).json({ error: 'data is required' })
+        }
+        const fileBuffer = Buffer.from(data, 'base64')
+        const result = await importDatabase(fileBuffer, passphrase || undefined)
+        const hash = crypto.createHash('sha256').update(fileBuffer).digest('hex')
+        res.json({ ...result, hash })
+      } catch (error) {
+        console.error('[Sync Import Data] Error:', error)
+        res.status(500).json({ error: (error as Error).message })
+      }
+    })
+
+    app.post('/api/sync/export-data', async (req: any, res: any) => {
+      try {
+        const { passphrase } = req.body
+        const buffer = await exportDatabase(passphrase || undefined)
+        const hash = crypto.createHash('sha256').update(buffer).digest('hex')
+        res.json({ data: buffer.toString('base64'), size: buffer.length, hash })
+      } catch (error) {
+        console.error('[Sync Export Data] Error:', error)
         res.status(500).json({ error: (error as Error).message })
       }
     })

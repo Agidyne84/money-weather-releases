@@ -156,11 +156,31 @@ async function desktopFileInfo(filePath: string): Promise<CloudFileInfo> {
 }
 
 async function desktopPull(filePath: string, passphrase?: string): Promise<{ success: boolean; summary: Record<string, number> }> {
+  if (isOneDrivePath(filePath)) {
+    // Graph transport lives in the renderer; the server only imports the bytes.
+    const buffer = await oneDriveDownload(filePath)
+    const response = await axios.post(`${API_BASE_URL}/sync/import-data`, {
+      data: uint8ToBase64(new Uint8Array(buffer)),
+      passphrase,
+    })
+    return response.data
+  }
   const response = await axios.post(`${API_BASE_URL}/sync/pull`, { filePath, passphrase })
   return response.data
 }
 
-async function desktopPush(filePath: string, passphrase?: string): Promise<{ success: boolean; modifiedAt: string; size: number }> {
+async function desktopPush(filePath: string, passphrase?: string): Promise<{ success: boolean; modifiedAt: string; size: number; hash?: string }> {
+  if (isOneDrivePath(filePath)) {
+    const response = await axios.post(`${API_BASE_URL}/sync/export-data`, { passphrase })
+    const bytes = base64ToArrayBuffer(response.data.data)
+    const upload = await oneDriveUpload(filePath, new Uint8Array(bytes))
+    return {
+      success: true,
+      modifiedAt: upload.modifiedAt,
+      size: upload.size,
+      hash: response.data.hash,
+    }
+  }
   const response = await axios.post(`${API_BASE_URL}/sync/push`, { filePath, passphrase })
   return response.data
 }
@@ -406,12 +426,18 @@ async function mobilePush(filePath: string, passphrase?: string): Promise<{ succ
 }
 
 async function getCloudFileFingerprint(filePath: string): Promise<string | null> {
-  if (!isNative) return null // Desktop uses file modification time
-  try {
-    if (isOneDrivePath(filePath)) {
+  // OneDrive goes through Graph on both platforms — fingerprint the real bytes.
+  if (isOneDrivePath(filePath)) {
+    try {
       const buffer = await oneDriveDownload(filePath)
       return await computeFileFingerprint(buffer)
+    } catch (err) {
+      console.warn('[SyncEngine] Could not fingerprint OneDrive file:', err)
+      return null
     }
+  }
+  if (!isNative) return null // Desktop uses file modification time
+  try {
     let base64: string
     if (isTreeFilePath(filePath)) {
       const ref = decodeTreeFileRef(filePath)
@@ -454,6 +480,19 @@ function runExclusive<T>(fn: () => Promise<T>): Promise<T> {
 /* ─── Unified operations ─── */
 
 export async function getCloudFileInfo(filePath: string): Promise<CloudFileInfo> {
+  // OneDrive goes through Microsoft Graph on both platforms.
+  if (isOneDrivePath(filePath)) {
+    try {
+      const info = await oneDriveFileInfo(filePath)
+      return {
+        exists: info.exists,
+        modifiedAt: info.modifiedAt,
+        size: info.size >= 0 ? info.size : undefined,
+      }
+    } catch {
+      return { exists: false, modifiedAt: null }
+    }
+  }
   return isNative ? mobileFileInfo(filePath) : desktopFileInfo(filePath)
 }
 

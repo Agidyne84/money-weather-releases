@@ -5,10 +5,10 @@
 // Microsoft accounts). The refresh token lives in the OS secure store so sync can
 // run without re-prompting. The access token lives only in session memory.
 
+import { Capacitor } from '@capacitor/core'
 import { App } from '@capacitor/app'
 import { Browser } from '@capacitor/browser'
-import { Preferences } from '@capacitor/preferences'
-import { SecureStorage } from '@aparajita/capacitor-secure-storage'
+import { storeSecret, getSecret, removeSecret } from './deviceKeystore'
 
 const CLIENT_ID = 'ad5d849b-e20c-4d22-a862-2d34b36412b4'
 // "common" accepts both personal Microsoft accounts and work/school accounts.
@@ -68,34 +68,14 @@ function generateState(): string {
 
 async function saveRefreshToken(token: string): Promise<void> {
   try {
-    await SecureStorage.set(REFRESH_TOKEN_KEY, token)
+    await storeSecret(REFRESH_TOKEN_KEY, token)
   } catch (err) {
-    console.warn('[OneDrive] Could not store refresh token in secure storage:', err)
-  }
-  // Preferences fallback mirrors the SMK storage pattern — the OS secure store
-  // is not always readable on the next launch, and losing the refresh token
-  // forces the user through the browser sign-in again.
-  try {
-    await Preferences.set({ key: REFRESH_TOKEN_KEY, value: token })
-  } catch (err) {
-    console.warn('[OneDrive] Could not store refresh token in Preferences:', err)
+    console.warn('[OneDrive] Could not store refresh token:', err)
   }
 }
 
 async function loadRefreshToken(): Promise<string | null> {
-  try {
-    const value = await SecureStorage.get(REFRESH_TOKEN_KEY)
-    if (value && typeof value === 'string') return value
-  } catch (err) {
-    console.warn('[OneDrive] SecureStorage refresh token read failed:', err)
-  }
-  try {
-    const { value } = await Preferences.get({ key: REFRESH_TOKEN_KEY })
-    if (value) return value
-  } catch (err) {
-    console.warn('[OneDrive] Preferences refresh token read failed:', err)
-  }
-  return null
+  return getSecret(REFRESH_TOKEN_KEY)
 }
 
 export async function isOneDriveConnected(): Promise<boolean> {
@@ -106,12 +86,7 @@ export async function isOneDriveConnected(): Promise<boolean> {
 export async function disconnectOneDrive(): Promise<void> {
   tokenSet = null
   try {
-    await SecureStorage.remove(REFRESH_TOKEN_KEY)
-  } catch {
-    // ignore
-  }
-  try {
-    await Preferences.remove({ key: REFRESH_TOKEN_KEY })
+    await removeSecret(REFRESH_TOKEN_KEY)
   } catch {
     // ignore
   }
@@ -286,19 +261,11 @@ export async function oneDriveUpload(filePath: string, data: Uint8Array): Promis
   }
 }
 
-/**
- * Full sign-in flow: opens the system browser (Custom Tab) to the Microsoft
- * consent page, waits for the moneyweather://oauth redirect (delivered via the
- * appUrlOpen event), and exchanges the authorization code for tokens.
- */
-export async function signInToOneDrive(): Promise<void> {
-  const { verifier, challenge } = await generatePkce()
-  const state = generateState()
-
+function buildAuthUrl(redirectUri: string, challenge: string, state: string): string {
   const authUrl = new URL(`${AUTHORITY}/authorize`)
   authUrl.searchParams.set('client_id', CLIENT_ID)
   authUrl.searchParams.set('response_type', 'code')
-  authUrl.searchParams.set('redirect_uri', REDIRECT_URI)
+  authUrl.searchParams.set('redirect_uri', redirectUri)
   authUrl.searchParams.set('response_mode', 'query')
   authUrl.searchParams.set('scope', SCOPES)
   authUrl.searchParams.set('state', state)
@@ -306,6 +273,70 @@ export async function signInToOneDrive(): Promise<void> {
   authUrl.searchParams.set('code_challenge_method', 'S256')
   // Always show the account chooser so the user can switch Microsoft accounts.
   authUrl.searchParams.set('prompt', 'select_account')
+  return authUrl.toString()
+}
+
+/**
+ * Desktop (Electron): the main process listens on 127.0.0.1, we open the consent
+ * page in the system browser, and the loopback redirect delivers the auth code.
+ */
+async function signInDesktop(): Promise<void> {
+  const electron = (window as any).electronAPI
+  if (!electron?.oauthListen) {
+    throw new Error('OneDrive sign-in is not available on this platform')
+  }
+  const { verifier, challenge } = await generatePkce()
+  const state = generateState()
+  const port = await electron.oauthListen()
+  const redirectUri = `http://127.0.0.1:${port}`
+  const authUrl = buildAuthUrl(redirectUri, challenge, state)
+
+  const waitPromise: Promise<string> = electron.oauthWait()
+  await electron.openExternal(authUrl)
+
+  const callbackPath = await waitPromise
+  const parsed = new URL(`http://127.0.0.1:${port}${callbackPath}`)
+  const params = parsed.searchParams
+  if (params.get('state') !== state) {
+    throw new Error('OneDrive sign-in failed: invalid state')
+  }
+  const error = params.get('error')
+  if (error) {
+    throw new Error(`OneDrive sign-in failed: ${params.get('error_description') || error}`)
+  }
+  const code = params.get('code')
+  if (!code) {
+    throw new Error('OneDrive sign-in failed: no authorization code returned')
+  }
+
+  const tokens = await tokenRequest({
+    client_id: CLIENT_ID,
+    grant_type: 'authorization_code',
+    code,
+    redirect_uri: redirectUri,
+    code_verifier: verifier,
+    scope: SCOPES,
+  })
+  tokenSet = tokens
+  if (tokens.refreshToken) {
+    await saveRefreshToken(tokens.refreshToken)
+  }
+}
+
+/**
+ * Full sign-in flow: on mobile, opens a Chrome Custom Tab and waits for the
+ * moneyweather://oauth redirect (delivered via appUrlOpen); on desktop, uses a
+ * loopback listener + system browser. Exchanges the auth code for tokens.
+ */
+export async function signInToOneDrive(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) {
+    return signInDesktop()
+  }
+
+  const { verifier, challenge } = await generatePkce()
+  const state = generateState()
+
+  const authUrl = buildAuthUrl(REDIRECT_URI, challenge, state)
 
   const code = await new Promise<string>((resolve, reject) => {
     let settled = false
@@ -350,7 +381,7 @@ export async function signInToOneDrive(): Promise<void> {
       reject(new Error('Sign-in cancelled'))
     }).then((h) => { finishedHandle = h })
 
-    Browser.open({ url: authUrl.toString() }).catch((err) => {
+    Browser.open({ url: authUrl }).catch((err) => {
       if (settled) return
       settled = true
       cleanup()

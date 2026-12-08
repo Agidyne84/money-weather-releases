@@ -1,6 +1,7 @@
-const { app, BrowserWindow, Menu, ipcMain, dialog, safeStorage } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, safeStorage, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const http = require('http');
 const childProcess = require('child_process');
 const net = require('net');
 
@@ -190,7 +191,7 @@ function createWindow() {
       responseHeaders: {
         ...details.responseHeaders,
         'Content-Security-Policy': [
-          `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:${serverPort} http://localhost:${serverPort}; img-src 'self' data:;`
+          `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:${serverPort} http://localhost:${serverPort} https://graph.microsoft.com https://login.microsoftonline.com; img-src 'self' data:;`
         ],
       },
     });
@@ -422,6 +423,76 @@ ipcMain.handle('secure:remove', async (event, key) => {
   if (key in map) {
     delete map[key];
     await writeSecureStore(map);
+  }
+});
+
+// ── OAuth loopback (desktop provider sign-in) ────────────────────────────────
+// The renderer starts a listener on 127.0.0.1, opens the provider's consent page
+// in the system browser, then awaits the redirect back to the loopback address.
+let oauthServer = null;
+let oauthResolve = null;
+
+ipcMain.handle('oauth:listen', async () => {
+  if (oauthServer) {
+    try { oauthServer.close(); } catch { /* ignore */ }
+    oauthServer = null;
+  }
+  oauthResolve = null;
+  return await new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      const reqPath = req.url || '';
+      if (!reqPath.includes('code=') && !reqPath.includes('error=')) {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end('<html><body style="font-family:sans-serif;text-align:center;padding:3em"><h2>Money Weather is connected</h2><p>You can close this tab and return to the app.</p></body></html>');
+      const done = oauthResolve;
+      oauthResolve = null;
+      if (done) done(reqPath);
+      oauthServer = null;
+      setTimeout(() => server.close(), 50);
+    });
+    server.on('error', (err) => {
+      oauthResolve = null;
+      oauthServer = null;
+      reject(err);
+    });
+    server.listen(0, '127.0.0.1', () => {
+      oauthServer = server;
+      resolve(server.address().port);
+    });
+  });
+});
+
+ipcMain.handle('oauth:wait', () => {
+  return new Promise((resolve, reject) => {
+    oauthResolve = resolve;
+    setTimeout(() => {
+      if (oauthResolve === resolve) {
+        oauthResolve = null;
+        if (oauthServer) {
+          try { oauthServer.close(); } catch { /* ignore */ }
+          oauthServer = null;
+        }
+        reject(new Error('Sign-in timed out — no response from the browser'));
+      }
+    }, 3 * 60 * 1000);
+  });
+});
+
+ipcMain.handle('oauth:cancel', () => {
+  oauthResolve = null;
+  if (oauthServer) {
+    try { oauthServer.close(); } catch { /* ignore */ }
+    oauthServer = null;
+  }
+});
+
+ipcMain.handle('shell:open-external', (event, url) => {
+  if (typeof url === 'string' && /^https:\/\//.test(url)) {
+    return shell.openExternal(url);
   }
 });
 

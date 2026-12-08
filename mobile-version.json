@@ -1,7 +1,7 @@
 {
-    "version":  "1.1.110",
-    "versionCode":  10210,
-    "downloadUrl":  "https://github.com/Agidyne84/money-weather-releases/releases/download/v1.1.110/app-release.apk",
+    "version":  "1.1.111",
+    "versionCode":  10211,
+    "downloadUrl":  "https://github.com/Agidyne84/money-weather-releases/releases/download/v1.1.111/app-release.apk",
     "force":  false,
-    "releaseNotes":  "Sync v2 phase 2 groundwork: vault encryption (AES-256-GCM), OS-protected device keystore on desktop and Android, and the app lock timeout is now 15 minutes."
+    "releaseNotes":  "Connect OneDrive now works on the desktop app too (sign-in via your system browser). The backup password flow no longer asks for your app PIN."
 }
