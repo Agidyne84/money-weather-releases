@@ -1,7 +1,7 @@
 {
-    "version":  "1.1.115",
-    "versionCode":  10215,
-    "downloadUrl":  "https://github.com/Agidyne84/money-weather-releases/releases/download/v1.1.115/app-release.apk",
+    "version":  "1.1.116",
+    "versionCode":  10216,
+    "downloadUrl":  "https://github.com/Agidyne84/money-weather-releases/releases/download/v1.1.116/app-release.apk",
     "force":  false,
     "releaseNotes":  "Blocks the Android file-picker (SAF) OneDrive path that was overwriting the cloud backup with an empty {} file. Use Connect OneDrive in Cloud Sync settings for the direct connection."
 }
