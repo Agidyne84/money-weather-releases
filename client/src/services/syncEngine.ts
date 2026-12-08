@@ -392,6 +392,16 @@ async function mobilePush(filePath: string, passphrase?: string): Promise<{ succ
   // so a failed verification must NOT be reported as success.
   const result = await doWrite()
 
+  // Graph returns the updated drive item in the PUT response — that IS the
+  // confirmation the real cloud object changed. The read-back loop below exists
+  // for SAF transports, which can report a local-cache write as success.
+  if (isOneDrivePath(filePath)) {
+    if (result.size !== data.length) {
+      throw new Error(`OneDrive reported ${result.size} bytes written but we sent ${data.length}`)
+    }
+    return result
+  }
+
   let afterInfo: CloudFileInfo = beforeInfo
   const VERIFY_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 15000]
   let lastError = new Error('Cloud backup verification failed')
@@ -419,6 +429,9 @@ async function mobilePush(filePath: string, passphrase?: string): Promise<{ succ
   // size, the provider never accepted the update. Surface a clear failure instead of
   // silently pretending the push succeeded.
   if (beforeInfo.exists && afterInfo.exists && afterInfo.size === beforeInfo.size && data.length !== beforeInfo.size) {
+    if (/^content:\/\/[^/]*(skydrive|onedrive)/i.test(filePath)) {
+      throw new Error(`Cloud provider did not accept the update. This file goes through Android's file picker, which OneDrive doesn't update reliably — use Connect OneDrive in Settings > Cloud Sync instead.`)
+    }
     throw new Error(`Cloud provider did not accept the update. The backup is still ${beforeInfo.size} bytes. Try a different provider or storage location.`)
   }
 

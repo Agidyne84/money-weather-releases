@@ -191,7 +191,7 @@ function createWindow() {
       responseHeaders: {
         ...details.responseHeaders,
         'Content-Security-Policy': [
-          `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:${serverPort} http://localhost:${serverPort} https://graph.microsoft.com https://login.microsoftonline.com; img-src 'self' data:;`
+          `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:${serverPort} http://localhost:${serverPort} https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://*.sharepoint-df.com; img-src 'self' data:;`
         ],
       },
     });

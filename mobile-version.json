@@ -1,7 +1,7 @@
 {
-    "version":  "1.1.112",
-    "versionCode":  10212,
-    "downloadUrl":  "https://github.com/Agidyne84/money-weather-releases/releases/download/v1.1.112/app-release.apk",
+    "version":  "1.1.113",
+    "versionCode":  10213,
+    "downloadUrl":  "https://github.com/Agidyne84/money-weather-releases/releases/download/v1.1.113/app-release.apk",
     "force":  false,
-    "releaseNotes":  "Fixed \u0027New backup file here\u0027 on desktop not proceeding to password entry. Selecting an empty or invalid file now shows a clear message instead of \u0027Incorrect password\u0027."
+    "releaseNotes":  "Fixed OneDrive pulls failing on desktop. If your backup file was picked through Android's file picker, use Connect OneDrive in Cloud Sync settings instead — push failures will now point you there."
 }
