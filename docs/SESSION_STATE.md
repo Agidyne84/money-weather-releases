@@ -1,6 +1,15 @@
-# Session State (updated 2026-10-28)
+# Session State (updated 2026-12-08)
 
-Current released version: **v1.1.109** (desktop + mobile, synced).
+Current released version: **v1.1.114** (desktop + mobile, synced).
+
+## 1.1.110–1.1.114 highlights
+
+- **Sync v2 Phase 2** (1.1.110): `shared/sync/crypto.ts` (AES-256-GCM blob format `MWS2|ver|deviceId|iv|ct`, PBKDF2 600k KEK, wrapDataKey/unwrapDataKey for vault join), `client/src/services/deviceKeystore.ts` (SecureStorage / Electron safeStorage via `secure:*` IPC / Preferences fallback), lock timeout 15min.
+- **Desktop OneDrive connect** (1.1.111): loopback OAuth via `electron/main.js` temp `http://127.0.0.1` listener + `shell.openExternal`; `onedrive:` paths use Graph transport on both platforms (pull→`/api/sync/import-data`, push←`/api/sync/export-data`); PIN prompt removed from backup setup (securePassphrase `unlockPassphrase` self-heals the PIN wrap); CSP allows graph+login hosts.
+- **File browser fixes** (1.1.112): `window.prompt` replaced with inline filename input (Electron has no prompt); invalid/empty picked files get distinct errors.
+- **Graph download CSP** (1.1.113–114): `:/content` 302-redirects to `*.files.1drv.com`/`*.sharepoint.com` AND **`*.microsoftpersonalcontent.com`** (personal accounts) — all required in `connect-src`; uploads don't redirect (push worked, pull "Failed to fetch").
+- **Invalid cloud file heal** (1.1.114): pulling a non-envelope file (the user's `cloud-backup.budgetbackup` was literally `{}`, 2 bytes) no longer crashes `Object.entries(undefined)` → "Cannot convert undefined or null to object" every 15s. `importMobileBackup` validates before touching `envelope.tables`; `performSync` catches invalid-file errors and pushes local data to overwrite the bad file.
+- **Live Graph test technique**: decrypt `%APPDATA%/budget-app-electron/secure-store.json` — Chromium `v10` AES-256-GCM, key = `os_crypt.encrypted_key` in `Local State` (b64 → strip `DPAPI` → `ProtectedData.Unprotect` via PowerShell), blob = `v10`+12B nonce+ct+tag → Node `crypto.createDecipheriv`. Working script: `C:\Users\Raymond\AppData\Local\Temp\od-pull-test.js` (gitignored machine file). `ELECTRON_RUN_AS_NODE=1` is set globally — must unset to run electron.exe as an app.
 
 ## What's in place
 
