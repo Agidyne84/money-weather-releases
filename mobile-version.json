@@ -3,5 +3,5 @@
     "versionCode":  10212,
     "downloadUrl":  "https://github.com/Agidyne84/money-weather-releases/releases/download/v1.1.112/app-release.apk",
     "force":  false,
-    "releaseNotes":  "Fixed 'New backup file here' on desktop not proceeding to password entry. Selecting an empty or invalid file now shows a clear message instead of 'Incorrect password'."
+    "releaseNotes":  "Fixed \u0027New backup file here\u0027 on desktop not proceeding to password entry. Selecting an empty or invalid file now shows a clear message instead of \u0027Incorrect password\u0027."
 }
