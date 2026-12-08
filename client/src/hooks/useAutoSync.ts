@@ -7,6 +7,7 @@ import {
 import { getSessionPassphrase, hasStoredPassphrase, unlockPassphraseFromSecureStorage } from '../services/securePassphrase'
 import { isDirty } from '../services/dirtyTracker'
 import { closeDatabase } from '../services/database/mobileDb'
+import { stashScrollForReload } from '../components/ScrollRestoration'
 
 const POLL_INTERVAL = 15000 // 15 seconds normal
 const DIRTY_POLL_INTERVAL = 2000 // 2 seconds when local data is dirty
@@ -103,6 +104,7 @@ export function useAutoSync(locked: boolean) {
                 // Close the native DB before tearing down the webview so the next
                 // page load opens a fresh connection instead of reusing a stale one.
                 try { await closeDatabase() } catch (e) { console.warn('[AutoSync] closeDatabase before reload failed:', e) }
+                stashScrollForReload()
                 window.location.reload()
               }
             }, RELOAD_DELAY_MS)
@@ -160,6 +162,7 @@ export function useAutoSync(locked: boolean) {
         pendingReloadRef.current = false
         // Close the native DB before the reload so the reloaded page gets a fresh connection.
         try { await closeDatabase() } catch (e) { console.warn('[AutoSync] closeDatabase before visibility reload failed:', e) }
+        stashScrollForReload()
         window.location.reload()
       }
     }

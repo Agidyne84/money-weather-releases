@@ -2,10 +2,55 @@ import { useEffect, useRef } from 'react'
 import { useLocation, useNavigationType } from 'react-router-dom'
 
 const CONTAINER_SELECTOR = '[data-scroll-container]'
+const RELOAD_SCROLL_KEY = 'mw:restore-scroll'
 const positions = new Map<string, { window: number; container: number }>()
 
 function getContainer(): HTMLElement | null {
   return document.querySelector<HTMLElement>(CONTAINER_SELECTOR)
+}
+
+/**
+ * Call immediately before a `window.location.reload()` to preserve the
+ * user's scroll position across the reload. Used by background auto-sync,
+ * which reloads the webview after pulling new cloud data.
+ */
+export function stashScrollForReload(): void {
+  try {
+    sessionStorage.setItem(
+      RELOAD_SCROLL_KEY,
+      JSON.stringify({
+        hash: window.location.hash,
+        window: window.scrollY,
+        container: getContainer()?.scrollTop ?? 0,
+      }),
+    )
+  } catch {
+    // sessionStorage unavailable — reload without restoring
+  }
+}
+
+function takeReloadScroll(): { window: number; container: number } | null {
+  try {
+    const raw = sessionStorage.getItem(RELOAD_SCROLL_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (parsed?.hash !== window.location.hash) {
+      sessionStorage.removeItem(RELOAD_SCROLL_KEY) // stale — different route
+      return null
+    }
+    if (typeof parsed.window !== 'number' || typeof parsed.container !== 'number') return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+function clearReloadScroll(): void {
+  try {
+    sessionStorage.removeItem(RELOAD_SCROLL_KEY)
+  } catch {
+    // ignore
+  }
 }
 
 /**
@@ -40,6 +85,35 @@ const ScrollRestoration: React.FC = () => {
   useEffect(() => {
     currentKey.current = location.key
     const saved = positions.get(location.key)
+
+    // A reload triggered by background auto-sync stashed the pre-reload
+    // position — restore it instead of landing at the top. Pages load their
+    // data asynchronously, so the scroll container's height grows after
+    // mount; keep applying the position each frame until it sticks (or ~2s).
+    const stash = takeReloadScroll()
+    if (stash) {
+      let cancelled = false
+      let frames = 0
+      const apply = () => {
+        if (cancelled) return
+        window.scrollTo(0, stash.window)
+        const container = getContainer()
+        if (container) container.scrollTop = stash.container
+        const done =
+          Math.abs(window.scrollY - stash.window) < 2 &&
+          (!container || Math.abs(container.scrollTop - stash.container) < 2)
+        if (done || ++frames >= 120) {
+          clearReloadScroll()
+          return
+        }
+        requestAnimationFrame(apply)
+      }
+      requestAnimationFrame(apply)
+      return () => {
+        cancelled = true
+      }
+    }
+
     const frame = requestAnimationFrame(() => {
       setTimeout(() => {
         const container = getContainer()
