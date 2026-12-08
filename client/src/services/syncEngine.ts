@@ -654,12 +654,30 @@ export async function performSync(filePath: string): Promise<{ action: 'pulled' 
     }
 
     if (status === 'newer') {
-      const result = await pullCloudBackup(filePath)
-      await refreshLocalPreferences()
-      window.dispatchEvent(new CustomEvent('sync:pulled', { detail: result }))
-      return {
-        action: 'pulled',
-        message: `Pulled ${result.summary.accounts} accounts, ${result.summary.transactions} transactions from cloud.`,
+      try {
+        const result = await pullCloudBackup(filePath)
+        await refreshLocalPreferences()
+        window.dispatchEvent(new CustomEvent('sync:pulled', { detail: result }))
+        return {
+          action: 'pulled',
+          message: `Pulled ${result.summary.accounts} accounts, ${result.summary.transactions} transactions from cloud.`,
+        }
+      } catch (err) {
+        // If the cloud file isn't a valid backup at all (e.g. a {} placeholder or
+        // a torn write), every poll will re-fail on it forever. The file is
+        // definitively broken, so overwrite it with the local backup to heal.
+        const msg = err instanceof Error ? err.message : String(err)
+        const serverMsg = (err as any)?.response?.data?.error || ''
+        if (/invalid backup file|schema validation|unrecognized format|too small|could not parse/i.test(`${msg} ${serverMsg}`)) {
+          console.warn('[SyncEngine] Cloud backup file is invalid — healing it with a local push:', msg)
+          const pushResult = await pushCloudBackup(filePath)
+          window.dispatchEvent(new CustomEvent('sync:pushed', { detail: pushResult }))
+          return {
+            action: 'pushed',
+            message: `Cloud backup file was invalid — replaced it with local data (${pushResult.size} bytes).`,
+          }
+        }
+        throw err
       }
     }
 

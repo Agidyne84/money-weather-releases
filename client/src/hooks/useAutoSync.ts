@@ -48,7 +48,14 @@ export function useAutoSync(locked: boolean) {
     const syncIfReady = async () => {
       if (cancelled) return
 
-      const settings = await getCloudSyncSettings()
+      let settings
+      try {
+        settings = await getCloudSyncSettings()
+      } catch (err) {
+        // A transient Preferences failure shouldn't kill the polling loop.
+        console.error('[AutoSync] getCloudSyncSettings failed:', err)
+        return
+      }
       if (!settings.enabled || settings.syncMode !== 'auto' || !settings.filePath) return
 
       // Only block on a missing passphrase if one was actually configured for this

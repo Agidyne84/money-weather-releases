@@ -232,7 +232,16 @@ export async function oneDriveFileInfo(filePath: string): Promise<OneDriveFileIn
 }
 
 export async function oneDriveDownload(filePath: string): Promise<ArrayBuffer> {
-  const response = await graphFetch(`${driveItemUrl(decodeOneDrivePath(filePath))}:/content`)
+  const url = `${driveItemUrl(decodeOneDrivePath(filePath))}:/content`
+  console.log('[OneDrive] Download request:', `${GRAPH_BASE}${url}`)
+  let response: Response
+  try {
+    response = await graphFetch(url)
+  } catch (err) {
+    console.error('[OneDrive] Download fetch failed for', `${GRAPH_BASE}${url}`, err)
+    throw err
+  }
+  console.log('[OneDrive] Download response:', response.status, 'redirected:', response.redirected, 'final host:', response.url ? new URL(response.url).host : 'n/a')
   if (response.status === 404) {
     throw new Error('OneDrive backup file not found')
   }

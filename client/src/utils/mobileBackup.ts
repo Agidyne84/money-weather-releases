@@ -242,14 +242,25 @@ export async function importMobileBackup(fileBuffer: ArrayBuffer, passphrase?: s
     jsonBytes = fileBytes
   }
 
-  const envelope: BackupEnvelope = JSON.parse(new TextDecoder().decode(jsonBytes))
+  let envelope: BackupEnvelope
+  try {
+    envelope = JSON.parse(new TextDecoder().decode(jsonBytes))
+  } catch {
+    const preview = new TextDecoder().decode(jsonBytes).slice(0, 200)
+    console.error('[MobileBackup] Pulled file is not valid JSON. First 200 chars:', preview)
+    throw new Error('Invalid backup file: could not parse JSON')
+  }
+  // Validate BEFORE touching envelope.tables — a pulled file that parses as
+  // JSON but isn't a backup envelope (e.g. a Graph API response) would crash
+  // Object.entries(undefined) with "Cannot convert undefined or null to object".
+  if (!validateEnvelope(envelope)) {
+    const preview = new TextDecoder().decode(jsonBytes).slice(0, 200)
+    console.error('[MobileBackup] Pulled file is not a valid backup envelope. First 200 chars:', preview)
+    throw new Error('Invalid backup file: schema validation failed')
+  }
   console.log('[MobileBackup] Parsed envelope, tables:', Object.fromEntries(
     Object.entries(envelope.tables).map(([k, v]) => [k, (v as any[]).length])
   ))
-
-  if (!validateEnvelope(envelope)) {
-    throw new Error('Invalid backup file: schema validation failed')
-  }
 
   // Safety net: refuse to overwrite substantially more local data with a backup that
   // looks empty/stale/corrupt. Without this, a stale or half-written cloud file (e.g.
