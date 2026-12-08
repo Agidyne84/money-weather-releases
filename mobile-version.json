@@ -3,5 +3,5 @@
     "versionCode":  10213,
     "downloadUrl":  "https://github.com/Agidyne84/money-weather-releases/releases/download/v1.1.113/app-release.apk",
     "force":  false,
-    "releaseNotes":  "Fixed OneDrive pulls failing on desktop. If your backup file was picked through Android's file picker, use Connect OneDrive in Cloud Sync settings instead — push failures will now point you there."
+    "releaseNotes":  "Fixed OneDrive pulls failing on desktop. If your backup file was picked through Android\u0027s file picker, use Connect OneDrive in Cloud Sync settings instead â€” push failures will now point you there."
 }
