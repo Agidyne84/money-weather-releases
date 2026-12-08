@@ -189,6 +189,29 @@ function isContentUri(path: string): boolean {
   return path.startsWith('content://')
 }
 
+/**
+ * OneDrive's Android DocumentsProvider (com.microsoft.skydrive.*) does not
+ * reliably update files through SAF: writes can land as conflict/placeholder
+ * copies (we've seen the real cloud file overwritten with a 2-byte `{}` stub)
+ * and reads return the provider's local cache rather than the real object.
+ * Any SAF path that resolves to OneDrive must go through Connect OneDrive
+ * (Microsoft Graph) instead.
+ */
+function isOneDriveSafPath(filePath: string): boolean {
+  const isSafUri = (u: string) => /^content:\/\/[^/]*(skydrive|onedrive)/i.test(u)
+  if (isSafUri(filePath)) return true
+  if (isTreeFilePath(filePath)) {
+    try {
+      return isSafUri(decodeTreeFileRef(filePath).treeUri)
+    } catch {
+      return false
+    }
+  }
+  return false
+}
+
+const ONEDRIVE_SAF_ERROR = 'This backup goes through Android\'s OneDrive file picker, which corrupts cloud sync — use Connect OneDrive in Settings > Cloud Sync to switch to the direct connection.'
+
 /* ─── Folder-tree file references ───
  * Some cloud providers (notably OneDrive's Android SAF document provider) do not
  * correctly overwrite a document in place; writing with "wt" (truncate) can leave
@@ -283,6 +306,10 @@ async function mobilePull(filePath: string, passphrase?: string): Promise<{ succ
     return await importMobileBackup(buffer, passphrase)
   }
 
+  if (isOneDriveSafPath(filePath)) {
+    throw new Error(ONEDRIVE_SAF_ERROR)
+  }
+
   let base64: string
 
   if (isTreeFilePath(filePath)) {
@@ -314,6 +341,10 @@ function uint8ToBase64(bytes: Uint8Array): string {
 }
 
 async function mobilePush(filePath: string, passphrase?: string): Promise<{ success: boolean; modifiedAt: string; size: number; hash: string }> {
+  if (isOneDriveSafPath(filePath)) {
+    throw new Error(ONEDRIVE_SAF_ERROR)
+  }
+
   const data = await exportMobileBackup(passphrase)
   const base64 = uint8ToBase64(data)
   const hash = await computeFileFingerprint(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer)

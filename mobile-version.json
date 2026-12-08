@@ -1,7 +1,7 @@
 {
-    "version":  "1.1.114",
-    "versionCode":  10214,
-    "downloadUrl":  "https://github.com/Agidyne84/money-weather-releases/releases/download/v1.1.114/app-release.apk",
-    "force":  false,
-    "releaseNotes":  "Fixes periodic sync errors and desktop pulls. If the cloud backup file is invalid, the app now replaces it with local data instead of failing every sync."
+  "version": "1.1.115",
+  "versionCode": 10215,
+  "downloadUrl": "https://github.com/Agidyne84/money-weather-releases/releases/download/v1.1.115/app-release.apk",
+  "force": false,
+  "releaseNotes": "Blocks the Android file-picker (SAF) OneDrive path that was overwriting the cloud backup with an empty {} file. Use Connect OneDrive in Cloud Sync settings for the direct connection."
 }
