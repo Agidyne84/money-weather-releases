@@ -1,6 +1,6 @@
 # Session State (updated 2026-12-08)
 
-Current released version: **v1.1.116** (desktop + mobile, synced).
+Current released version: **v1.1.118** (desktop + mobile, synced).
 
 ## 1.1.110–1.1.116 highlights
 
@@ -12,6 +12,11 @@ Current released version: **v1.1.116** (desktop + mobile, synced).
 - **SAF block** (1.1.115): `assertOneDriveSafPath` in `syncEngine.ts` refuses `content://com.microsoft.skydrive.*` and `treefile:`→OneDrive refs in `mobilePull`/`mobilePush` with an actionable error → Connect OneDrive.
 - **Capacitor fetch-bridge `{}` ROOT CAUSE** (1.1.116): `CapacitorHttp.enabled: true` patches `window.fetch` on Android. `native-bridge.js convertBody` has **no ArrayBuffer branch** → `oneDriveUpload`'s `data.buffer.slice(...)` body fell through to `type:'json'` → `JSON.stringify(arrayBuffer)` → literal `"{}"` — every mobile Graph PUT uploaded 2 bytes (the actual `{}` writer all along; SAF block kept as defense). Uint8Array body is also unsafe — lossy `TextDecoder.decode` corrupts binary. **Fix: `body: new File([arrayBuffer], name, {type:'application/octet-stream'})`** → bridge `readFileAsBase64` → `dataType:'file'` → native `Base64.decode` → real bytes; identical under real fetch on desktop. Escape hatch `window.CapacitorWebFetch` = unpatched fetch (exists but subject to CORS — File body preferred). Refs: `native-bridge.js` convertBody ~line 67, `CapacitorHttpUrlConnection.setRequestBody` ~line 212.
 - **Live Graph test technique**: decrypt `%APPDATA%/budget-app-electron/secure-store.json` — Chromium `v10` AES-256-GCM, key = `os_crypt.encrypted_key` in `Local State` (b64 → strip `DPAPI` → `ProtectedData.Unprotect` via PowerShell), blob = `v10`+12B nonce+ct+tag → Node `crypto.createDecipheriv`. Working script: `C:\Users\Raymond\AppData\Local\Temp\od-pull-test.js` (gitignored machine file). `ELECTRON_RUN_AS_NODE=1` is set globally — must unset to run electron.exe as an app.
+- **Scroll preserve across auto-pull reload** (1.1.117): `stashScrollForReload()` in `ScrollRestoration.tsx` → sessionStorage, restored on remount (re-applied per frame while page data loads). Auto-pull still does full `window.location.reload()` — that's why Dashboard/etc. listen for `sync:pulled` only for prefs, not full data reloads.
+- **Lock timeout unified** (1.1.118): Layout idle timer + native background re-lock were hardcoded 5 min; now share exported `LOCK_TIMEOUT_MINUTES` (15) from lockService, and activity refreshes `last_authenticated` (throttled 60s) so reloads mid-session don't re-lock.
+- **Warnings service** (1.1.118): `services/warnings.ts`, suppression list in synced pref `suppressed_warnings` (JSON array); ids in `WARNING_IDS`. Forecast start-date-forward → move-to-History confirm uses it; `WarningSettings.tsx` card on Setup page re-enables all.
+- **Dashboard layout system** (1.1.118): card registry (`CardId`/`DEFAULT_LAYOUT`/`CARD_TITLES`) rendered via ordered `CardLayout[]` with `hidden`/`half`; consecutive `half` cards pair into `md:grid-cols-2` rows. Persisted to synced prefs as `dashboard_layout_desktop`/`dashboard_layout_mobile` (platform picked via `Capacitor.isNativePlatform()`) so same-platform devices share a layout. Customize mode = greyed cards + ↑/↓ + width + show/hide. New `MonthCompareChart` (current month = line, prior months = 2D areas, x = day of month, anchored to `forecast_start_date`).
+- **Category labels renamed** (1.1.118): visible "Parent"/"Child" → "Broad"/"Narrow" (Dashboard, Budget, CategoryManager, CategorySelector, BudgetVsActualWidget "Subcategory breakdown" → "Narrow category breakdown"). Internal state values stay 'parent'/'child'.
 
 ## What's in place
 
