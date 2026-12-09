@@ -5,6 +5,7 @@ import { createSafeDate, formatDateForDisplay, formatDateForInput, formatDateFor
 import { generateBalanceForecast, generateForecastTransactions, generateLowBalanceAnalysis } from '../utils/forecastEngine'
 import CategorySelector from '../components/CategorySelector'
 import BankImportCard from '../components/BankImportCard'
+import { isWarningSuppressed, suppressWarning, WARNING_IDS } from '../services/warnings'
 
 const Forecast: React.FC = () => {
   const [forecasts, setForecasts] = useState<BalanceForecast[]>([])
@@ -79,6 +80,14 @@ const Forecast: React.FC = () => {
   }
 
   const [startDate, setStartDate] = useState(formatDateForStorage(new Date()))
+  // Draft of the start-date input — committed only on blur/Enter so typing a
+  // date manually doesn't reload the whole page mid-entry.
+  const [startDateDraft, setStartDateDraft] = useState(startDate)
+  useEffect(() => { setStartDateDraft(startDate) }, [startDate])
+  // Pending "move to history" confirmation when advancing the start date.
+  const [dateWarning, setDateWarning] = useState<{ newDate: string; count: number } | null>(null)
+  const [dateWarningSuppress, setDateWarningSuppress] = useState(false)
+  const [dateWarningBusy, setDateWarningBusy] = useState(false)
 
   // On mount: read start date and visible accounts from database (async init)
   useEffect(() => {
@@ -129,12 +138,54 @@ const Forecast: React.FC = () => {
     return () => window.removeEventListener('sync:pulled', handlePulled)
   }, [])
 
+  // Commit the date-input draft — called on blur/Enter only.
+  const commitStartDateDraft = () => {
+    const draft = startDateDraft.trim()
+    if (draft === startDate) return
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(draft) || isNaN(createSafeDate(draft).getTime())) {
+      setStartDateDraft(startDate) // invalid — revert
+      return
+    }
+    requestStartDateChange(draft)
+  }
+
+  // Intercept start-date changes so moving forward (which posts forecast
+  // rows to History) shows a confirmation first, unless the user opted out.
+  const requestStartDateChange = async (newDate: string) => {
+    const oldStart = createSafeDate(startDate)
+    const newStart = createSafeDate(newDate)
+    if (formatDateForStorage(oldStart) === formatDateForStorage(newStart)) return
+
+    if (newStart > oldStart) {
+      const count = transactions.filter(t => t.date < newStart).length
+      if (count > 0 && !(await isWarningSuppressed(WARNING_IDS.forecastDateForward))) {
+        setDateWarningSuppress(false)
+        setDateWarning({ newDate, count })
+        return
+      }
+    }
+    applyStartDateChange(newDate)
+  }
+
+  const confirmDateWarning = async () => {
+    if (!dateWarning) return
+    setDateWarningBusy(true)
+    try {
+      if (dateWarningSuppress) await suppressWarning(WARNING_IDS.forecastDateForward)
+      const { newDate } = dateWarning
+      setDateWarning(null)
+      await applyStartDateChange(newDate)
+    } finally {
+      setDateWarningBusy(false)
+    }
+  }
+
   // Save start date to database and localStorage whenever it changes.
   // When the date moves forward, auto-accept forecast occurrences that now
   // fall before the new start date.  When it moves backward, auto-return
   // history entries that now fall on or after the new start date.
   // Manual edits are preserved via the isManualEdit flag on history rows.
-  const handleStartDateChange = async (newDate: string) => {
+  const applyStartDateChange = async (newDate: string) => {
     const oldStart = createSafeDate(startDate)
     const newStart = createSafeDate(newDate)
     if (formatDateForStorage(oldStart) === formatDateForStorage(newStart)) return
@@ -195,6 +246,7 @@ const Forecast: React.FC = () => {
         `Failed to adjust forecast window: ${error?.response?.data?.error || error?.message || 'unknown error'}\n\n` +
         `The start date was not updated.`
       )
+      setStartDateDraft(startDate)
       return // keep the old start date in state and localStorage
     }
 
@@ -950,8 +1002,13 @@ const Forecast: React.FC = () => {
           <input
             type="date"
             className="form-input w-full sm:w-auto"
-            value={startDate}
-            onChange={(e) => handleStartDateChange(e.target.value)}
+            value={startDateDraft}
+            onChange={(e) => setStartDateDraft(e.target.value)}
+            onBlur={commitStartDateDraft}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commitStartDateDraft()
+              else if (e.key === 'Escape') setStartDateDraft(startDate)
+            }}
           />
           <select
             className="form-input w-full sm:w-auto"
@@ -968,6 +1025,43 @@ const Forecast: React.FC = () => {
           </select>
         </div>
       </div>
+
+      {/* Start-date forward warning */}
+      {dateWarning && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black bg-opacity-50">
+          <div className="bg-white rounded-lg shadow-xl p-6 max-w-md w-full mx-4">
+            <h2 className="text-lg font-semibold text-gray-900 mb-2">Move Transactions to History?</h2>
+            <p className="text-sm text-gray-600 mb-4">
+              Moving the start date forward will move {dateWarning.count} forecast transaction{dateWarning.count === 1 ? '' : 's'} into History.
+            </p>
+            <label className="flex items-center gap-2 mb-4 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                checked={dateWarningSuppress}
+                onChange={(e) => setDateWarningSuppress(e.target.checked)}
+              />
+              <span className="text-sm text-gray-700">Don't warn me about this again</span>
+            </label>
+            <div className="flex gap-3 justify-end">
+              <button
+                disabled={dateWarningBusy}
+                onClick={() => { setDateWarning(null); setStartDateDraft(startDate) }}
+                className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                disabled={dateWarningBusy}
+                onClick={confirmDateWarning}
+                className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md disabled:opacity-50"
+              >
+                {dateWarningBusy ? 'Updating…' : 'Move to History'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Low Balance Alerts */}
       <div className="card">

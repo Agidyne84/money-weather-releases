@@ -7,6 +7,7 @@ import { rulesApi } from '../services/database'
 import AppLockSettings from '../components/AppLockSettings'
 import CloudSyncSettings from '../components/CloudSyncSettings'
 import MobileUpdateChecker from '../components/MobileUpdateChecker'
+import WarningSettings from '../components/WarningSettings'
 import ResetAllData from '../components/ResetAllData'
 
 const Setup: React.FC = () => {
@@ -32,6 +33,7 @@ const Setup: React.FC = () => {
       <BulkTransactionEntry />
       {!hasRules && <RulesManager />}
       <AppLockSettings />
+      <WarningSettings />
       <MobileUpdateChecker />
       <ResetAllData />
     </div>

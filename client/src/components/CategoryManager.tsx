@@ -128,7 +128,7 @@ const CategoryManager: React.FC = () => {
       // If user chose to create a new parent, create it first
       if (newParentId === '__new_parent__') {
         if (!newParentName.trim()) {
-          setError('New parent category name is required')
+          setError('New broad category name is required')
           setActionLoading(false)
           return
         }
@@ -338,7 +338,7 @@ const CategoryManager: React.FC = () => {
               />
             </div>
             <div className="w-48">
-              <label className="block text-xs font-medium text-gray-600 mb-1">Parent</label>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Broad</label>
               <select
                 className="form-input w-full text-sm"
                 value={newParentId}
@@ -348,17 +348,17 @@ const CategoryManager: React.FC = () => {
                 {parentCategories.map(p => (
                   <option key={p.id} value={p.id}>{p.name}</option>
                 ))}
-                <option value="__new_parent__">+ Create new parent…</option>
+                <option value="__new_parent__">+ Create new broad category…</option>
               </select>
               {newParentId === '__new_parent__' && (
                 <>
-                  <label className="block text-xs font-medium text-gray-600 mt-1">New Parent Name <span className="text-red-500">*</span></label>
+                  <label className="block text-xs font-medium text-gray-600 mt-1">New Broad Category Name <span className="text-red-500">*</span></label>
                   <input
                     type="text"
                     className="form-input w-full text-sm mt-1"
                     value={newParentName}
                     onChange={e => setNewParentName(e.target.value)}
-                    placeholder="New parent name"
+                    placeholder="New broad category name"
                     autoFocus
                   />
                 </>
@@ -420,7 +420,7 @@ const CategoryManager: React.FC = () => {
                     />
                   ))}
                 </div>
-                <span className="text-xs text-gray-500 whitespace-nowrap">Parent category</span>
+                <span className="text-xs text-gray-500 whitespace-nowrap">Broad category</span>
                 {error && editingId && (
                   <span className="text-xs text-red-600 w-full">{error}</span>
                 )}
@@ -445,7 +445,7 @@ const CategoryManager: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <span className="w-3 h-3 rounded-full inline-block" style={{ backgroundColor: parent.color || '#ccc' }} />
                   <span className="text-sm font-medium text-gray-900">{parent.name}</span>
-                  <span className="text-xs text-gray-400">(parent)</span>
+                  <span className="text-xs text-gray-400">(broad)</span>
                 </div>
                 <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                   <button

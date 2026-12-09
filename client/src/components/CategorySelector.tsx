@@ -71,7 +71,7 @@ const CategorySelector: React.FC<Props> = ({
       // If user chose to create a new parent, create it first
       if (newParentId === '__new_parent__') {
         if (!newParentName.trim()) {
-          setError('New parent category name is required')
+          setError('New broad category name is required')
           setSaving(false)
           return
         }
@@ -150,7 +150,7 @@ const CategorySelector: React.FC<Props> = ({
               />
             </div>
             <div className="w-40">
-              <label className="block text-xs font-medium text-gray-600 mb-1">Parent (optional)</label>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Broad (optional)</label>
               <select
                 className="form-input w-full text-sm"
                 value={newParentId}
@@ -160,7 +160,7 @@ const CategorySelector: React.FC<Props> = ({
                 {parentCategories.map(p => (
                   <option key={p.id} value={p.id}>{p.name}</option>
                 ))}
-                <option value="__new_parent__">+ Create new parent…</option>
+                <option value="__new_parent__">+ Create new broad category…</option>
               </select>
               {newParentId === '__new_parent__' && (
                 <input
@@ -168,7 +168,7 @@ const CategorySelector: React.FC<Props> = ({
                   className="form-input w-full text-sm mt-1"
                   value={newParentName}
                   onChange={e => setNewParentName(e.target.value)}
-                  placeholder="New parent name"
+                  placeholder="New broad category name"
                   autoFocus
                 />
               )}

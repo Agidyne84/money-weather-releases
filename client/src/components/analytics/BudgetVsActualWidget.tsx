@@ -95,7 +95,7 @@ const BudgetVsActualWidget: React.FC<BudgetVsActualWidgetProps> = ({
               {isChildView ? parentCategoryName : title}
             </h3>
             {isChildView && (
-              <p className="text-xs text-gray-500">Subcategory breakdown</p>
+              <p className="text-xs text-gray-500">Narrow category breakdown</p>
             )}
           </div>
         </div>

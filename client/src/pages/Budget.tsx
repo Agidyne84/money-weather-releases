@@ -2680,11 +2680,11 @@ const Budget: React.FC = () => {
                       <button
                         onClick={() => setSpendingMode('parent')}
                         className={`px-3 py-1 text-xs rounded-md transition-colors ${spendingMode === 'parent' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
-                      >Parent</button>
+                      >Broad</button>
                       <button
                         onClick={() => setSpendingMode('child')}
                         className={`px-3 py-1 text-xs rounded-md transition-colors ${spendingMode === 'child' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
-                      >Child</button>
+                      >Narrow</button>
                     </div>
                   )}
                 </div>
@@ -2708,7 +2708,7 @@ const Budget: React.FC = () => {
                   <p className="text-xs text-gray-400 text-center mt-2">Click a category to view subcategories</p>
                 )}
                 {spendingSelectedParent !== null && (
-                  <p className="text-xs text-gray-400 text-center mt-2">Click a subcategory to view its history</p>
+                  <p className="text-xs text-gray-400 text-center mt-2">Click a narrow category to view its history</p>
                 )}
               </div>
 
@@ -2817,7 +2817,7 @@ const Budget: React.FC = () => {
                         </button>
                       )}
                       {progressSelectedParent !== null && (
-                        <p className="text-xs text-gray-400 text-center mt-2">Click a subcategory to view its history</p>
+                        <p className="text-xs text-gray-400 text-center mt-2">Click a narrow category to view its history</p>
                       )}
                     </>
                   )

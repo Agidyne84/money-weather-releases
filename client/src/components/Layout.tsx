@@ -9,7 +9,7 @@ import AppLock from './AppLock'
 import FirstTimeLockSetup from './FirstTimeLockSetup'
 import MobileUpdatePrompt from './MobileUpdatePrompt'
 import AppVersion from './AppVersion'
-import { isLockEnabled, isLockSetupComplete, shouldRequireAuth } from '../services/lockService'
+import { isLockEnabled, isLockSetupComplete, shouldRequireAuth, markAuthenticated, LOCK_TIMEOUT_MINUTES } from '../services/lockService'
 import { getCloudSyncSettings, checkCloudSyncStatus, pullCloudBackup, pushCloudBackup, refreshLocalPreferences } from '../services/syncEngine'
 import { isDirty } from '../services/dirtyTracker'
 import { getSessionPassphrase, unlockPassphraseFromSecureStorage } from '../services/securePassphrase'
@@ -72,6 +72,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [lockReady, setLockReady] = useState(false)
   const [setupComplete, setSetupComplete] = useState<boolean | null>(null)
   const [syncConflict, setSyncConflict] = useState<{ open: boolean; filePath: string | null }>({ open: false, filePath: null })
+  const [syncAction, setSyncAction] = useState<'accept' | 'reject' | null>(null)
   const [autoSyncError, setAutoSyncError] = useState<string | null>(null)
 
   const lockedRef = useRef(locked)
@@ -82,7 +83,8 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   useEffect(() => {
     let backgroundedAt: number | null = null
     let idleTimer: ReturnType<typeof setTimeout> | null = null
-    const IDLE_LOCK_MS = 5 * 60 * 1000
+    const IDLE_LOCK_MS = LOCK_TIMEOUT_MINUTES * 60 * 1000
+    let lastAuthRefresh = 0
 
     const lockIfEnabled = async () => {
       const enabled = await isLockEnabled()
@@ -95,6 +97,13 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
         console.log('[Layout] Idle timeout reached, locking app')
         lockIfEnabled()
       }, IDLE_LOCK_MS)
+      // Keep last_authenticated tracking recent activity (throttled) so an app
+      // reload doesn't lock just because 15 min passed since the actual unlock.
+      const now = Date.now()
+      if (now - lastAuthRefresh > 60_000) {
+        lastAuthRefresh = now
+        markAuthenticated().catch(() => {})
+      }
     }
 
     const init = async () => {
@@ -105,7 +114,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
       if (complete) {
         const enabled = await isLockEnabled()
         console.log('[Layout] isLockEnabled =', enabled)
-        // Respect the 5-minute timeout instead of forcing a lock on every mount.
+        // Respect the inactivity timeout instead of forcing a lock on every mount.
         if (enabled) shouldLock = await shouldRequireAuth()
       }
 
@@ -185,7 +194,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
       document.addEventListener(event, handleUserActivity, { passive: true })
     })
 
-    // Track background time and re-lock after 5+ minutes of inactivity (native only)
+    // Track background time and re-lock after the inactivity timeout (native only)
     const handleVisibilityChange = () => {
       if (!isNativePlatform()) return
       if (document.visibilityState === 'hidden') {
@@ -196,8 +205,8 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
         if (backgroundedAt) {
           const elapsedMinutes = (Date.now() - backgroundedAt) / (1000 * 60)
           console.log('[Layout] Minutes in background:', elapsedMinutes)
-          if (elapsedMinutes > 5) {
-            console.log('[Layout] Re-locking app (5+ min in background)')
+          if (elapsedMinutes > LOCK_TIMEOUT_MINUTES) {
+            console.log(`[Layout] Re-locking app (${LOCK_TIMEOUT_MINUTES}+ min in background)`)
             lockIfEnabled()
           }
           backgroundedAt = null
@@ -239,7 +248,8 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   }
 
   const handleSyncAccept = async () => {
-    if (!syncConflict.filePath) return
+    if (!syncConflict.filePath || syncAction) return
+    setSyncAction('accept')
     try {
       const passphrase = getSessionPassphrase()
       if (!passphrase) {
@@ -257,11 +267,14 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     } catch (e: any) {
       console.error('[Layout] Sync accept failed:', e)
       window.alert(`Failed to pull from cloud: ${e.message || 'Unknown error'}`)
+    } finally {
+      setSyncAction(null)
     }
   }
 
   const handleSyncReject = async () => {
-    if (!syncConflict.filePath) return
+    if (!syncConflict.filePath || syncAction) return
+    setSyncAction('reject')
     try {
       const passphrase = getSessionPassphrase()
       if (!passphrase) {
@@ -277,6 +290,8 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     } catch (e: any) {
       console.error('[Layout] Sync reject (push) failed:', e)
       window.alert(`Failed to push to cloud: ${e.message || 'Unknown error'}`)
+    } finally {
+      setSyncAction(null)
     }
   }
 
@@ -314,20 +329,30 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
               The cloud backup file has been updated by another device.
               Would you like to accept the remote changes or keep your local data?
             </p>
-            <div className="flex gap-3 justify-end">
-              <button
-                onClick={handleSyncReject}
-                className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md"
-              >
-                Keep Local
-              </button>
-              <button
-                onClick={handleSyncAccept}
-                className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md"
-              >
-                Accept Remote
-              </button>
-            </div>
+            {syncAction ? (
+              <div className="flex items-center justify-end gap-2 text-sm text-gray-700">
+                <svg className="animate-spin h-4 w-4 text-blue-600" viewBox="0 0 24 24" fill="none">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+                </svg>
+                <span>{syncAction === 'accept' ? 'Pulling remote backup…' : 'Pushing local backup…'}</span>
+              </div>
+            ) : (
+              <div className="flex gap-3 justify-end">
+                <button
+                  onClick={handleSyncReject}
+                  className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md"
+                >
+                  Keep Local
+                </button>
+                <button
+                  onClick={handleSyncAccept}
+                  className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md"
+                >
+                  Accept Remote
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
