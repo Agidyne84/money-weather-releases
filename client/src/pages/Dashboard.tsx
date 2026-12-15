@@ -30,18 +30,18 @@ const CARD_TITLES: Record<CardId, string> = {
   accountBalances: 'Account Balances',
   lowBalanceAlerts: 'Low Balance Alerts',
   monthCompare: 'Monthly Spending Comparison',
-  balanceForecast: 'Balance Forecast Chart',
+  balanceForecast: 'Balance Forecast',
   spendingTrend: 'Historical Spending Trend',
 }
 
 const DEFAULT_LAYOUT: CardLayout[] = [
+  { id: 'lowBalanceAlerts' },
+  { id: 'balanceForecast' },
   { id: 'totalBalance', half: true },
   { id: 'lowestBalance', half: true },
   { id: 'spendingByCategory', half: true },
   { id: 'accountBalances', half: true },
-  { id: 'lowBalanceAlerts' },
   { id: 'monthCompare' },
-  { id: 'balanceForecast' },
   { id: 'spendingTrend' },
 ]
 
@@ -738,7 +738,7 @@ const Dashboard: React.FC = () => {
         return (
           <div className="card">
             <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
-              <h3 className="text-lg font-medium text-gray-900">Balance Forecast Chart</h3>
+              <h3 className="text-lg font-medium text-gray-900">Balance Forecast</h3>
               <div className="flex flex-wrap gap-2 items-center">
                 <input
                   type="date"
@@ -813,7 +813,7 @@ const Dashboard: React.FC = () => {
               data={forecasts}
               accounts={accounts}
               selectedAccountIds={selectedAccountIds}
-              height={320}
+              height={Capacitor.isNativePlatform() ? 400 : 540}
             />
           </div>
         )
@@ -1010,6 +1010,12 @@ const Dashboard: React.FC = () => {
             Reorder cards, choose half or full width, and show or hide them.
             This layout is shared across your {Capacitor.isNativePlatform() ? 'mobile devices' : 'computers'}.
           </p>
+          <button
+            onClick={() => saveLayout(DEFAULT_LAYOUT.map(c => ({ ...c })))}
+            className="px-3 py-1.5 text-xs font-medium rounded-md bg-white border border-gray-300 text-gray-700 hover:bg-gray-100"
+          >
+            Reset to Default Layout
+          </button>
           {layout.map(customizeWrap)}
         </div>
       ) : (
