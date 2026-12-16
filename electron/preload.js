@@ -30,6 +30,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   oauthCancel: () => ipcRenderer.invoke('oauth:cancel'),
   openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
 
+  // Feedback: stage attachments in a temp folder (opens it in Explorer)
+  stageFeedbackAttachments: (files) => ipcRenderer.invoke('feedback:stage-attachments', files),
+
   // Auto-updater events
   onUpdateDownloadProgress: (callback) => ipcRenderer.on('update-download-progress', callback),
   onUpdateDownloaded: (callback) => ipcRenderer.on('update-downloaded', callback),

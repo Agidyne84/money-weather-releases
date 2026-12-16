@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Category } from '../types'
 import { categoriesApi, transactionsApi, historyApi } from '../services/database'
 import CategorySelector from './CategorySelector'
+import InfoTip from './InfoTip'
 
 const PRESET_COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#06B6D4', '#84CC16']
 
@@ -83,7 +84,9 @@ const CategoryManager: React.FC = () => {
       await categoriesApi.update(editingId!, {
         name: editName.trim(),
         color: editColor,
-        parentId: editParentId || undefined,
+        // null clears the parent — undefined would be dropped by JSON and,
+        // under the partial-update API, leave parent_id unchanged.
+        parentId: editParentId || null,
       })
       await loadCategories()
       cancelEdit()
@@ -236,6 +239,54 @@ const CategoryManager: React.FC = () => {
     }
   }
 
+  const toggleFlexible = async (cat: Category, value: boolean) => {
+    // Optimistic update — the PUT is partial so only is_flexible is touched.
+    setCategories(prev => prev.map(c => (c.id === cat.id ? { ...c, isFlexible: value } : c)))
+    try {
+      await categoriesApi.update(cat.id, { isFlexible: value })
+    } catch (err: any) {
+      setError(err?.response?.data?.error || err?.message || 'Failed to update category')
+      await loadCategories()
+    }
+  }
+
+  const FLEXIBLE_TIP = "Discretionary spending you could cut if needed. Used by the 'Essentials only' forecast view."
+
+  // Small checkbox toggle for a category row. Narrow categories that inherit
+  // flexibility from their broad category show a disabled checked toggle.
+  const flexibleToggle = (cat: Category) => {
+    const parent = cat.parentId ? categories.find(c => c.id === cat.parentId) : undefined
+    const inherited = !cat.isFlexible && !!parent?.isFlexible
+    if (inherited) {
+      return (
+        <span className="inline-flex items-center gap-1 text-xs text-gray-400">
+          <input type="checkbox" checked disabled className="rounded border-gray-300 text-blue-600" />
+          Flexible (from {parent!.name})
+          <InfoTip text={FLEXIBLE_TIP} />
+        </span>
+      )
+    }
+    return (
+      <span className="inline-flex items-center gap-1">
+        <label className="inline-flex items-center gap-1 text-xs text-gray-600 cursor-pointer">
+          <input
+            type="checkbox"
+            className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+            checked={!!cat.isFlexible}
+            onChange={e => toggleFlexible(cat, e.target.checked)}
+          />
+          Flexible
+        </label>
+        <InfoTip text={FLEXIBLE_TIP} />
+      </span>
+    )
+  }
+
+  const isFlexibleEffective = (cat: Category): boolean =>
+    !!cat.isFlexible || !!(cat.parentId && categories.find(c => c.id === cat.parentId)?.isFlexible)
+
+  const flexibleBadge = <span className="ml-1 text-[9px] px-1 py-0.5 rounded bg-amber-100 text-amber-700 align-middle">Flexible</span>
+
   if (loading && categories.length === 0) {
     return <div className="text-sm text-gray-500">Loading categories…</div>
   }
@@ -278,12 +329,14 @@ const CategoryManager: React.FC = () => {
                     style={{ backgroundColor: parent.color || '#ccc' }}
                   />
                   <span className="text-sm font-bold text-gray-900">{parent.name}</span>
+                  {isFlexibleEffective(parent) && flexibleBadge}
                 </div>
                 {children.length > 0 ? (
                   <div className="flex flex-wrap gap-x-2 gap-y-1">
                     {children.map(child => (
                       <span key={child.id} className="text-xs text-gray-700">
                         {child.name}
+                        {isFlexibleEffective(child) && flexibleBadge}
                       </span>
                     ))}
                   </div>
@@ -305,7 +358,10 @@ const CategoryManager: React.FC = () => {
                 </div>
                 <div className="flex flex-wrap gap-x-2 gap-y-1">
                   {orphans.map(child => (
-                    <span key={child.id} className="text-xs text-gray-700">{child.name}</span>
+                    <span key={child.id} className="text-xs text-gray-700">
+                      {child.name}
+                      {isFlexibleEffective(child) && flexibleBadge}
+                    </span>
                   ))}
                 </div>
               </div>
@@ -446,8 +502,10 @@ const CategoryManager: React.FC = () => {
                   <span className="w-3 h-3 rounded-full inline-block" style={{ backgroundColor: parent.color || '#ccc' }} />
                   <span className="text-sm font-medium text-gray-900">{parent.name}</span>
                   <span className="text-xs text-gray-400">(broad)</span>
+                  {isFlexibleEffective(parent) && flexibleBadge}
                 </div>
-                <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  {flexibleToggle(parent)}
                   <button
                     onClick={() => startEdit(parent)}
                     className="px-2 py-1 text-xs text-blue-600 hover:bg-blue-50 rounded"
@@ -520,8 +578,10 @@ const CategoryManager: React.FC = () => {
                     <div className="flex items-center gap-2">
                       <span className="w-3 h-3 rounded-full inline-block" style={{ backgroundColor: child.color || '#ccc' }} />
                       <span className="text-sm text-gray-700">{child.name}</span>
+                      {isFlexibleEffective(child) && flexibleBadge}
                     </div>
-                    <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      {flexibleToggle(child)}
                       <button
                         onClick={() => startEdit(child)}
                         className="px-2 py-1 text-xs text-blue-600 hover:bg-blue-50 rounded"
@@ -599,8 +659,10 @@ const CategoryManager: React.FC = () => {
                   <span className="w-3 h-3 rounded-full inline-block" style={{ backgroundColor: child.color || '#ccc' }} />
                   <span className="text-sm text-gray-700">{child.name}</span>
                   <span className="text-xs text-red-500">(orphaned)</span>
+                  {isFlexibleEffective(child) && flexibleBadge}
                 </div>
-                <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  {flexibleToggle(child)}
                   <button
                     onClick={() => startEdit(child)}
                     className="px-2 py-1 text-xs text-blue-600 hover:bg-blue-50 rounded"

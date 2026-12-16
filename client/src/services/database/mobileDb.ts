@@ -19,6 +19,10 @@ CREATE TABLE IF NOT EXISTS accounts (
     starting_balance REAL NOT NULL DEFAULT 0,
     current_balance REAL NOT NULL DEFAULT 0,
     include_in_low_balance_analysis BOOLEAN DEFAULT TRUE,
+    min_balance REAL,
+    goal_balance REAL,
+    goal_date DATE,
+    count_as_cash INTEGER,
     import_settings TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -30,6 +34,7 @@ CREATE TABLE IF NOT EXISTS categories (
     parent_id TEXT,
     color TEXT NOT NULL DEFAULT '#3B82F6',
     sort_order INTEGER DEFAULT 0,
+    is_flexible INTEGER NOT NULL DEFAULT 0,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (parent_id) REFERENCES categories(id) ON DELETE CASCADE
 );
@@ -246,6 +251,11 @@ async function doInitialize(): Promise<void> {
   await ensureColumn(db, 'historical_transactions', 'is_transfer', 'INTEGER DEFAULT 0')
   await ensureColumn(db, 'historical_transactions', 'is_excluded', 'INTEGER NOT NULL DEFAULT 0')
   await ensureColumn(db, 'historical_transactions', 'bank_description', 'TEXT')
+  await ensureColumn(db, 'accounts', 'min_balance', 'REAL')
+  await ensureColumn(db, 'accounts', 'goal_balance', 'REAL')
+  await ensureColumn(db, 'accounts', 'goal_date', 'DATE')
+  await ensureColumn(db, 'accounts', 'count_as_cash', 'INTEGER')
+  await ensureColumn(db, 'categories', 'is_flexible', 'INTEGER NOT NULL DEFAULT 0')
 
   // Sync v2 change capture. Runs after every column migration so trigger payloads
   // include all current columns.

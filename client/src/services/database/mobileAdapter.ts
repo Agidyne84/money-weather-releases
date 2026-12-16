@@ -85,6 +85,10 @@ function mapAccount(row: any): Account {
     startingBalance: row.starting_balance ?? 0,
     currentBalance: row.current_balance ?? 0,
     includeInLowBalanceAnalysis: Boolean(row.include_in_low_balance_analysis),
+    minBalance: row.min_balance ?? null,
+    goalBalance: row.goal_balance ?? null,
+    goalDate: row.goal_date ?? null,
+    countAsCash: row.count_as_cash == null ? null : Boolean(row.count_as_cash),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -97,6 +101,7 @@ function mapCategory(row: any): Category {
     parentId: row.parent_id || undefined,
     color: row.color,
     sortOrder: row.sort_order,
+    isFlexible: Boolean(row.is_flexible),
     createdAt: row.created_at,
   }
 }
@@ -206,10 +211,12 @@ export const accountsApi = {
     const id = generateId()
     const now = new Date().toISOString()
     await db.run(
-      `INSERT INTO accounts (id, name, type, starting_balance, current_balance, include_in_low_balance_analysis, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO accounts (id, name, type, starting_balance, current_balance, include_in_low_balance_analysis, min_balance, goal_balance, goal_date, count_as_cash, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [id, account.name, account.type, account.startingBalance, account.currentBalance,
-       account.includeInLowBalanceAnalysis ? 1 : 0, now, now]
+       account.includeInLowBalanceAnalysis ? 1 : 0,
+       account.minBalance ?? null, account.goalBalance ?? null, account.goalDate ?? null,
+       account.countAsCash == null ? null : (account.countAsCash ? 1 : 0), now, now]
     )
     markDirty()
     return { ...account as Account, id, createdAt: now, updatedAt: now }
@@ -225,6 +232,10 @@ export const accountsApi = {
     if (account.startingBalance !== undefined) { sets.push('starting_balance = ?'); vals.push(account.startingBalance) }
     if (account.currentBalance !== undefined) { sets.push('current_balance = ?'); vals.push(account.currentBalance) }
     if (account.includeInLowBalanceAnalysis !== undefined) { sets.push('include_in_low_balance_analysis = ?'); vals.push(account.includeInLowBalanceAnalysis ? 1 : 0) }
+    if (account.minBalance !== undefined) { sets.push('min_balance = ?'); vals.push(account.minBalance) }
+    if (account.goalBalance !== undefined) { sets.push('goal_balance = ?'); vals.push(account.goalBalance) }
+    if (account.goalDate !== undefined) { sets.push('goal_date = ?'); vals.push(account.goalDate) }
+    if (account.countAsCash !== undefined) { sets.push('count_as_cash = ?'); vals.push(account.countAsCash == null ? null : (account.countAsCash ? 1 : 0)) }
     sets.push('updated_at = ?')
     vals.push(new Date().toISOString())
     vals.push(id)
@@ -260,9 +271,10 @@ export const categoriesApi = {
     const id = generateId()
     const now = new Date().toISOString()
     await db.run(
-      `INSERT INTO categories (id, name, parent_id, color, sort_order, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [id, category.name, category.parentId || null, category.color, category.sortOrder || 0, now]
+      `INSERT INTO categories (id, name, parent_id, color, sort_order, is_flexible, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [id, category.name, category.parentId || null, category.color, category.sortOrder || 0,
+       category.isFlexible ? 1 : 0, now]
     )
     markDirty()
     return { ...category as Category, id, createdAt: now }
@@ -277,6 +289,7 @@ export const categoriesApi = {
     if (category.parentId !== undefined) { sets.push('parent_id = ?'); vals.push(category.parentId || null) }
     if (category.color !== undefined) { sets.push('color = ?'); vals.push(category.color) }
     if (category.sortOrder !== undefined) { sets.push('sort_order = ?'); vals.push(category.sortOrder) }
+    if (category.isFlexible !== undefined) { sets.push('is_flexible = ?'); vals.push(category.isFlexible ? 1 : 0) }
     vals.push(id)
     await db.run(`UPDATE categories SET ${sets.join(', ')} WHERE id = ?`, vals)
     markDirty()

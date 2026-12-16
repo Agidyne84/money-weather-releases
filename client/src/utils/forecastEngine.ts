@@ -1,6 +1,8 @@
 import { Account, Category, Transaction, BalanceForecast, ForecastTransaction, LowBalanceAnalysis } from '../types'
 import { formatDateForStorage } from './dateUtils'
 import { isTransactionOnDate } from '../../../shared/recurrence'
+import { floorAt } from '../../../shared/forecast/floor'
+import type { ForecastInclude } from './forecastModel'
 
 /**
  * Generate daily balance forecasts for all accounts over a date range.
@@ -11,7 +13,8 @@ export function generateBalanceForecast(
   startDate: Date,
   endDate: Date,
   postedKeys?: Set<string>,
-  historyOverrides?: any[]
+  historyOverrides?: any[],
+  include?: ForecastInclude
 ): BalanceForecast[] {
   const forecasts: BalanceForecast[] = []
   const currentDate = new Date(startDate)
@@ -27,6 +30,7 @@ export function generateBalanceForecast(
     // Calculate daily balance changes
     const dailyTransactions = transactions.filter(t => {
       if (!isTransactionOnDate(t, currentDate)) return false
+      if (include && !include(t, 'recurring')) return false
       if (postedKeys && t.id) {
         const key = `${t.id}|${formatDateForStorage(currentDate)}`
         return !postedKeys.has(key)
@@ -56,7 +60,7 @@ export function generateBalanceForecast(
     if (historyOverrides) {
       const dateKey = formatDateForStorage(currentDate)
       historyOverrides.forEach(h => {
-        if (!h.transactionId && h.isPosted === false && formatDateForStorage(h.date) === dateKey) {
+        if (!h.transactionId && h.isPosted === false && formatDateForStorage(h.date) === dateKey && (!include || include(h, 'oneTime'))) {
           accountBalances[h.accountId] = (accountBalances[h.accountId] || 0) + h.amount
           if (h.isTransfer && h.transferToAccountId) {
             accountBalances[h.transferToAccountId] = (accountBalances[h.transferToAccountId] || 0) - h.amount
@@ -199,9 +203,11 @@ export function generateForecastTransactions(
  */
 export function generateLowBalanceAnalysis(
   accounts: Account[],
-  forecasts: BalanceForecast[]
+  forecasts: BalanceForecast[],
+  forecastStart?: Date
 ): LowBalanceAnalysis[] {
   const analyses: LowBalanceAnalysis[] = []
+  const floorStart = forecastStart ?? forecasts[0]?.date
 
   accounts.forEach(account => {
     if (!account.includeInLowBalanceAnalysis) return
@@ -247,6 +253,28 @@ export function generateLowBalanceAnalysis(
             date: firstNegative.date,
             balance: firstNegative.balance,
           },
+        })
+      }
+    }
+
+    // If the account has a minimum-balance floor, alert at the first date
+    // the forecasted balance drops below it.
+    if (floorStart) {
+      const firstBelowFloor = accountBalances.find(b => {
+        const floor = floorAt(account, b.date, floorStart)
+        return floor != null && b.balance < floor
+      })
+      if (firstBelowFloor) {
+        analyses.push({
+          accountId: account.id,
+          accountName: account.name,
+          alertType: 'belowFloor',
+          lowestBalances,
+          overallLowest: {
+            date: firstBelowFloor.date,
+            balance: firstBelowFloor.balance,
+          },
+          floor: floorAt(account, firstBelowFloor.date, floorStart) ?? undefined,
         })
       }
     }

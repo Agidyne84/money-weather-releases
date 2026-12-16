@@ -31,6 +31,10 @@ export const accountsApi = {
       startingBalance: item.startingBalance,
       currentBalance: item.currentBalance,
       includeInLowBalanceAnalysis: Boolean(item.includeInLowBalanceAnalysis),
+      minBalance: item.minBalance ?? null,
+      goalBalance: item.goalBalance ?? null,
+      goalDate: item.goalDate ?? null,
+      countAsCash: item.countAsCash == null ? null : Boolean(item.countAsCash),
       createdAt: item.createdAt,
       updatedAt: item.updatedAt
     }))
@@ -48,6 +52,10 @@ export const accountsApi = {
       startingBalance: item.startingBalance,
       currentBalance: item.currentBalance,
       includeInLowBalanceAnalysis: Boolean(item.includeInLowBalanceAnalysis),
+      minBalance: item.minBalance ?? null,
+      goalBalance: item.goalBalance ?? null,
+      goalDate: item.goalDate ?? null,
+      countAsCash: item.countAsCash == null ? null : Boolean(item.countAsCash),
       createdAt: item.createdAt,
       updatedAt: item.updatedAt
     }
@@ -65,6 +73,10 @@ export const accountsApi = {
       startingBalance: item.startingBalance,
       currentBalance: item.currentBalance,
       includeInLowBalanceAnalysis: Boolean(item.includeInLowBalanceAnalysis),
+      minBalance: item.minBalance ?? null,
+      goalBalance: item.goalBalance ?? null,
+      goalDate: item.goalDate ?? null,
+      countAsCash: item.countAsCash == null ? null : Boolean(item.countAsCash),
       createdAt: item.createdAt,
       updatedAt: item.updatedAt
     }
@@ -91,6 +103,7 @@ export const categoriesApi = {
           parentId: node.parentId || undefined,
           color: node.color,
           sortOrder: node.sortOrder,
+          isFlexible: Boolean(node.isFlexible),
           createdAt: node.createdAt
         })
         if (node.children && node.children.length > 0) {
@@ -104,7 +117,7 @@ export const categoriesApi = {
 
   create: async (category: Omit<Category, 'id' | 'createdAt'>): Promise<Category> => {
     const response = await api.post('/categories', category)
-    
+
     // Transform the response back to Category format
     const item = response.data
     return {
@@ -113,13 +126,14 @@ export const categoriesApi = {
       parentId: item.parentId || undefined,
       color: item.color,
       sortOrder: item.sortOrder,
+      isFlexible: Boolean(item.isFlexible),
       createdAt: item.createdAt
     }
   },
 
   update: async (id: string, category: Partial<Category>): Promise<Category> => {
     const response = await api.put(`/categories/${id}`, category)
-    
+
     // Transform the response back to Category format
     const item = response.data
     return {
@@ -128,6 +142,7 @@ export const categoriesApi = {
       parentId: item.parentId || undefined,
       color: item.color,
       sortOrder: item.sortOrder,
+      isFlexible: Boolean(item.isFlexible),
       createdAt: item.createdAt
     }
   },

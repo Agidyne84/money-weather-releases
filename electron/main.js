@@ -1,6 +1,7 @@
 const { app, BrowserWindow, Menu, ipcMain, dialog, safeStorage, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const http = require('http');
 const childProcess = require('child_process');
 const net = require('net');
@@ -491,9 +492,24 @@ ipcMain.handle('oauth:cancel', () => {
 });
 
 ipcMain.handle('shell:open-external', (event, url) => {
-  if (typeof url === 'string' && /^https:\/\//.test(url)) {
+  if (typeof url === 'string' && (/^https:\/\//.test(url) || /^mailto:/.test(url))) {
     return shell.openExternal(url);
   }
+});
+
+// Write feedback attachments to a temp folder and open it in Explorer so the
+// user can drag the files into the mailto: draft (mailto: can't attach files).
+ipcMain.handle('feedback:stage-attachments', async (event, files) => {
+  if (!Array.isArray(files)) return null;
+  const folder = path.join(os.tmpdir(), `MoneyWeather-feedback-${Date.now()}`);
+  fs.mkdirSync(folder, { recursive: true });
+  for (const f of files) {
+    if (!f || typeof f.name !== 'string' || typeof f.base64 !== 'string') continue;
+    const safe = path.basename(f.name).replace(/[^\w.\- ]+/g, '_') || 'attachment';
+    fs.writeFileSync(path.join(folder, safe), Buffer.from(f.base64, 'base64'));
+  }
+  await shell.openPath(folder);
+  return folder;
 });
 
 // ── Auto-updater ─────────────────────────────────────────────────────────────

@@ -9,9 +9,11 @@ import CloudSyncSettings from '../components/CloudSyncSettings'
 import MobileUpdateChecker from '../components/MobileUpdateChecker'
 import WarningSettings from '../components/WarningSettings'
 import ResetAllData from '../components/ResetAllData'
+import SuggestionsModal from '../components/SuggestionsModal'
 
 const Setup: React.FC = () => {
   const [hasRules, setHasRules] = useState(false)
+  const [showSuggestions, setShowSuggestions] = useState(false)
 
   useEffect(() => {
     rulesApi.getAll().then(rules => setHasRules(rules.length > 0)).catch(() => {})
@@ -34,8 +36,18 @@ const Setup: React.FC = () => {
       {!hasRules && <RulesManager />}
       <AppLockSettings />
       <WarningSettings />
+      <div className="card">
+        <h3 className="text-lg font-medium text-gray-900 mb-1">Suggestions &amp; Feedback</h3>
+        <p className="text-sm text-gray-600 mb-3">
+          Have an idea or found a problem? Send it straight to the developer.
+        </p>
+        <button className="btn-primary" onClick={() => setShowSuggestions(true)}>
+          Send Suggestion
+        </button>
+      </div>
       <MobileUpdateChecker />
       <ResetAllData />
+      <SuggestionsModal open={showSuggestions} onClose={() => setShowSuggestions(false)} />
     </div>
   )
 }

@@ -1,6 +1,15 @@
 # Session State (updated 2026-12-08)
 
-Current released version: **v1.1.118** (desktop + mobile, synced).
+Current released version: **v1.1.120** (desktop + mobile, synced).
+
+## 1.1.119–1.1.120 highlights
+
+- **Shared forecast pipeline** (1.1.120): `client/src/utils/forecastModel.ts` (`fetchForecastInputs`, `buildForecast`, `presetInclude`, `isCategoryFlexible`) is the ONLY way Forecast + Dashboard compute balances. Fixed: Dashboard used `transactionsApi.getAll()` (default limit 50) and its own simplified engine (no transfer destination, no overrides/posted keys/one-time entries). Engine `generateBalanceForecast(..., include?)` predicate; `generateLowBalanceAnalysis(..., forecastStart?)` emits `'belowFloor'` (amber).
+- **Floors / cash on hand**: `shared/forecast/floor.ts` (`floorAt` linear min→goal from forecast start, `isCashAccount` = countAsCash ?? checking/savings, `cashOnHandAt` unclamped). New columns `accounts.min_balance/goal_balance/goal_date/count_as_cash`, `categories.is_flexible` — added in BOTH schema.sql copies, mobileDb SCHEMA + ensureColumn (before installChangeTracking), server database.ts ensureColumn, api.ts + mobileAdapter mappings, server routes/validation, both backup importers. **Server categories PUT is now partial** (send `parentId: null` to clear).
+- **BalanceForecastChart** rebuilt: true-size SVG (ResizeObserver via callback ref — wrapper unmounts in empty states), floor lines/shading, cash-on-hand line, lowest/first-negative/first-below-min markers, crosshair tooltip with day's transactions, "Open in Forecast" → `/forecast?focus=YYYY-MM-DD` (Forecast scrolls/highlights `data-date` row, doesn't change start). Pure math in `balanceChartMath.ts`. Dashboard presets All/Essentials/Recurring (`dashboard_forecast_preset`, chart-only; alerts always full plan), `dashboard_show_cash_on_hand`/`dashboard_show_floors` prefs, new `cashOnHand` card. Dashboard computes forecasts in ONE effect keyed on inputs + controls (avoid stale closures from `[]`-deps handlers).
+- **Account settings panel** + `AccountFloorEditor` (drag min/goal handles; y-domain frozen during drag) + `InfoTip`. Edit no longer resets currentBalance. Flexible toggle in CategoryManager (narrow inherits broad).
+- **Suggestions**: `SuggestionsModal` + `services/feedbackEmail.ts` → recipient raymond.a.evans@gmail.com. Desktop: mailto via `shell:open-external` (now allows `mailto:`), attachments staged by `feedback:stage-attachments` IPC into `%TEMP%` folder + opened; long bodies truncated with clipboard copy. Android: `FeedbackEmailPlugin.java` (SENDTO / SEND_MULTIPLE + FileProvider cache-path). Entry: Setup card, `AppVersion` (native) and `ConnectionStatus` (desktop) links.
+- Tests: `server/src/__tests__/{floor,forecastEngine,forecastPresets}.test.ts` (85 total).
 
 ## 1.1.110–1.1.116 highlights
 

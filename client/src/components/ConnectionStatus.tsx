@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import axios from 'axios'
+import SuggestionsModal from './SuggestionsModal'
 
 const API_BASE_URL = 'http://localhost:3001/api'
 
@@ -7,6 +8,7 @@ const ConnectionStatus: React.FC = () => {
   const [status, setStatus] = useState<'connected' | 'disconnected' | 'checking'>('checking')
   const [showDetails, setShowDetails] = useState(false)
   const [appVersion, setAppVersion] = useState<string | null>(null)
+  const [showSuggestions, setShowSuggestions] = useState(false)
 
   const checkHealth = async (isInitial = false) => {
     if (isInitial) setStatus('checking')
@@ -38,8 +40,19 @@ const ConnectionStatus: React.FC = () => {
           Backend connected
         </div>
         {appVersion && (
-          <span className="text-xs text-gray-400">v{appVersion}</span>
+          <span className="text-xs text-gray-400">
+            v{appVersion}
+            {' · '}
+            <button
+              type="button"
+              className="underline hover:text-gray-600"
+              onClick={() => setShowSuggestions(true)}
+            >
+              Send suggestion
+            </button>
+          </span>
         )}
+        <SuggestionsModal open={showSuggestions} onClose={() => setShowSuggestions(false)} />
       </div>
     )
   }

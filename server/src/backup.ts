@@ -219,18 +219,19 @@ export async function importDatabase(fileBuffer: Buffer, passphrase?: string): P
     // Re-insert all data
     for (const row of envelope.tables.accounts) {
       await db.run(
-        `INSERT INTO accounts (id, name, type, starting_balance, current_balance, include_in_low_balance_analysis, import_settings, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO accounts (id, name, type, starting_balance, current_balance, include_in_low_balance_analysis, min_balance, goal_balance, goal_date, count_as_cash, import_settings, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [row.id, row.name, row.type, row.starting_balance, row.current_balance,
-         row.include_in_low_balance_analysis, row.import_settings, row.created_at, row.updated_at]
+         row.include_in_low_balance_analysis, row.min_balance ?? null, row.goal_balance ?? null,
+         row.goal_date ?? null, row.count_as_cash ?? null, row.import_settings, row.created_at, row.updated_at]
       )
     }
 
     for (const row of envelope.tables.categories) {
       await db.run(
-        `INSERT INTO categories (id, name, parent_id, color, sort_order, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [row.id, row.name, row.parent_id, row.color, row.sort_order, row.created_at]
+        `INSERT INTO categories (id, name, parent_id, color, sort_order, is_flexible, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [row.id, row.name, row.parent_id, row.color, row.sort_order, row.is_flexible ?? 0, row.created_at]
       )
     }
 

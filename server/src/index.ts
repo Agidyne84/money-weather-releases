@@ -258,20 +258,22 @@ async function startServer() {
     })
 
     app.post('/api/accounts', async (req: any, res: any) => {
-      const { name, type, startingBalance, includeInLowBalanceAnalysis } = req.body
-      
+      const { name, type, startingBalance, includeInLowBalanceAnalysis, minBalance, goalBalance, goalDate, countAsCash } = req.body
+
       // Validate input
-      const validation = validateAccount({ name, type, startingBalance, includeInLowBalanceAnalysis })
+      const validation = validateAccount({ name, type, startingBalance, includeInLowBalanceAnalysis, minBalance, goalBalance, goalDate, countAsCash })
       if (!validation.isValid) {
         return res.status(400).json({ error: 'Validation failed', details: validation.errors })
       }
-      
+
       try {
         const id = `acc_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
         await db.run(`
-          INSERT INTO accounts (id, name, type, starting_balance, current_balance, include_in_low_balance_analysis)
-          VALUES (?, ?, ?, ?, ?, ?)
-        `, [id, name, type, startingBalance, startingBalance, includeInLowBalanceAnalysis ? 1 : 0])
+          INSERT INTO accounts (id, name, type, starting_balance, current_balance, include_in_low_balance_analysis, min_balance, goal_balance, goal_date, count_as_cash)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [id, name, type, startingBalance, startingBalance, includeInLowBalanceAnalysis ? 1 : 0,
+            minBalance ?? null, goalBalance ?? null, goalDate ?? null,
+            countAsCash == null ? null : (countAsCash ? 1 : 0)])
         
         const newAccount = await db.get('SELECT * FROM accounts WHERE id = ?', [id])
         res.json(Database.toCamelCase(newAccount))
@@ -283,7 +285,7 @@ async function startServer() {
     app.put('/api/accounts/:id', async (req: any, res: any) => {
       const { id } = req.params
       const fields: Record<string, any> = {}
-      const allowed = ['name', 'type', 'startingBalance', 'currentBalance', 'includeInLowBalanceAnalysis', 'importSettings']
+      const allowed = ['name', 'type', 'startingBalance', 'currentBalance', 'includeInLowBalanceAnalysis', 'importSettings', 'minBalance', 'goalBalance', 'goalDate', 'countAsCash']
       allowed.forEach(key => {
         if (key in req.body) fields[key] = req.body[key]
       })
@@ -368,14 +370,14 @@ async function startServer() {
     })
 
     app.post('/api/categories', async (req: any, res: any) => {
-      const { name, parentId, color, sortOrder } = req.body
-      
+      const { name, parentId, color, sortOrder, isFlexible } = req.body
+
       try {
         const id = `cat_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
         await db.run(`
-          INSERT INTO categories (id, name, parent_id, color, sort_order)
-          VALUES (?, ?, ?, ?, ?)
-        `, [id, name, parentId || null, color, sortOrder || 0])
+          INSERT INTO categories (id, name, parent_id, color, sort_order, is_flexible)
+          VALUES (?, ?, ?, ?, ?, ?)
+        `, [id, name, parentId || null, color, sortOrder || 0, isFlexible ? 1 : 0])
         
         const newCategory = await db.get('SELECT * FROM categories WHERE id = ?', [id])
         res.json(Database.toCamelCase(newCategory))
@@ -386,15 +388,36 @@ async function startServer() {
 
     app.put('/api/categories/:id', async (req: any, res: any) => {
       const { id } = req.params
-      const { name, parentId, color, sortOrder } = req.body
-      
+
+      // Partial update — only columns present in the body are touched, so a
+      // caller updating isFlexible (or a single field) can't clobber the rest.
+      const fields: Record<string, any> = {}
+      const allowed = ['name', 'parentId', 'color', 'sortOrder', 'isFlexible']
+      allowed.forEach(key => {
+        if (key in req.body) fields[key] = req.body[key]
+      })
+
+      if (Object.keys(fields).length === 0) {
+        return res.status(400).json({ error: 'No fields to update' })
+      }
+
+      const setClause = Object.keys(fields).map(key => {
+        const snake = key.replace(/[A-Z]/g, c => '_' + c.toLowerCase())
+        return `${snake} = ?`
+      }).join(', ')
+      const values = Object.values(fields).map(v => {
+        if (typeof v === 'boolean') return v ? 1 : 0
+        if (typeof v === 'object' && v !== null) return JSON.stringify(v)
+        return v
+      })
+
       try {
         await db.run(`
-          UPDATE categories 
-          SET name = ?, parent_id = ?, color = ?, sort_order = ?
+          UPDATE categories
+          SET ${setClause}
           WHERE id = ?
-        `, [name, parentId || null, color, sortOrder || 0, id])
-        
+        `, [...values, id])
+
         const updatedCategory = await db.get('SELECT * FROM categories WHERE id = ?', [id])
         if (!updatedCategory) {
           return res.status(404).json({ error: 'Category not found' })

@@ -9,6 +9,10 @@ CREATE TABLE IF NOT EXISTS accounts (
     starting_balance REAL NOT NULL DEFAULT 0,
     current_balance REAL NOT NULL DEFAULT 0,
     include_in_low_balance_analysis BOOLEAN DEFAULT TRUE,
+    min_balance REAL,             -- minimum-balance floor for low-balance alerts
+    goal_balance REAL,            -- target balance the floor ramps toward
+    goal_date DATE,               -- date the floor reaches goal_balance
+    count_as_cash INTEGER,        -- NULL = default by type; overrides cash eligibility
     import_settings TEXT, -- JSON for import preferences
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -21,6 +25,7 @@ CREATE TABLE IF NOT EXISTS categories (
     parent_id TEXT, -- NULL for top-level categories
     color TEXT NOT NULL DEFAULT '#3B82F6',
     sort_order INTEGER DEFAULT 0,
+    is_flexible INTEGER NOT NULL DEFAULT 0,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (parent_id) REFERENCES categories(id) ON DELETE CASCADE
 );

@@ -7,6 +7,10 @@ export interface Account {
   starting_balance: number
   current_balance: number
   include_in_low_balance_analysis: boolean
+  min_balance?: number | null
+  goal_balance?: number | null
+  goal_date?: string | null
+  count_as_cash?: number | null
   import_settings?: string // JSON string
   created_at?: string
   updated_at?: string
@@ -18,6 +22,7 @@ export interface Category {
   parent_id?: string
   color: string
   sort_order: number
+  is_flexible?: number
   created_at?: string
 }
 
@@ -154,6 +159,10 @@ export interface DatabaseAccount {
   starting_balance: number
   current_balance: number
   include_in_low_balance_analysis: number // 0 or 1
+  min_balance?: number | null
+  goal_balance?: number | null
+  goal_date?: string | null
+  count_as_cash?: number | null
   import_settings?: string
   created_at: string
   updated_at: string
@@ -165,6 +174,7 @@ export interface DatabaseCategory {
   parent_id?: string
   color: string
   sort_order: number
+  is_flexible?: number
   created_at: string
 }
 

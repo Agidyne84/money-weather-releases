@@ -24,6 +24,22 @@ export const validateAccount = (account: any): ValidationResult => {
     errors.push('Include in low balance analysis must be true or false')
   }
 
+  if (account.minBalance !== undefined && account.minBalance !== null && (typeof account.minBalance !== 'number' || isNaN(account.minBalance))) {
+    errors.push('Min balance must be a number or null')
+  }
+
+  if (account.goalBalance !== undefined && account.goalBalance !== null && (typeof account.goalBalance !== 'number' || isNaN(account.goalBalance))) {
+    errors.push('Goal balance must be a number or null')
+  }
+
+  if (account.goalDate !== undefined && account.goalDate !== null && (typeof account.goalDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(account.goalDate))) {
+    errors.push('Goal date must be null or a YYYY-MM-DD date string')
+  }
+
+  if (account.countAsCash !== undefined && account.countAsCash !== null && typeof account.countAsCash !== 'boolean') {
+    errors.push('Count as cash must be true, false, or null')
+  }
+
   return {
     isValid: errors.length === 0,
     errors

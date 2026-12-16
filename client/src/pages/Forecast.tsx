@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Account, ForecastTransaction, BalanceForecast, LowBalanceAnalysis, Category } from '../types'
-import { accountsApi, transactionsApi, categoriesApi, historyApi, preferencesApi } from '../services/database'
+import { accountsApi, historyApi, preferencesApi } from '../services/database'
 import { createSafeDate, formatDateForDisplay, formatDateForInput, formatDateForStorage } from '../utils/dateUtils'
-import { generateBalanceForecast, generateForecastTransactions, generateLowBalanceAnalysis } from '../utils/forecastEngine'
+import { fetchForecastInputs, buildForecast } from '../utils/forecastModel'
 import CategorySelector from '../components/CategorySelector'
 import BankImportCard from '../components/BankImportCard'
 import { isWarningSuppressed, suppressWarning, WARNING_IDS } from '../services/warnings'
@@ -300,18 +301,11 @@ const Forecast: React.FC = () => {
       // Calculate end date from start date + months
       const endDate = createSafeDate(startDate)
       endDate.setMonth(endDate.getMonth() + forecastMonths)
-      
-      // Load data from APIs
-      const endYmd = formatDateForStorage(endDate)
-      const [accountsData, categoriesData, transactionsData, historyData] = await Promise.all([
-        accountsApi.getAll(),
-        categoriesApi.getAll(),
-        transactionsApi.getAll(1000, 0), // Load all transactions for editing
-        // Pull history rows anchored to any of our transactions so we can
-        // hide forecast occurrences that have already been posted.
-        historyApi.getAll({ endDate: endYmd, limit: 1000, includeUnposted: true, includeSuppressed: true, includeExcluded: true }),
-      ])
-      
+
+      // Load data via the shared forecast pipeline
+      const inputs = await fetchForecastInputs(endDate)
+      const { accounts: accountsData, categories: categoriesData, transactions: transactionsData, history: historyData } = inputs
+
       // Store data for editing and manual transaction form
       setOriginalTransactions(transactionsData)
       setAccounts(accountsData)
@@ -328,47 +322,13 @@ const Forecast: React.FC = () => {
         localStorage.setItem('forecastVisibleAccounts', JSON.stringify(defaultIds))
       }
 
-      // Build a set of "(transactionId|YYYY-MM-DD)" keys for posted occurrences
-      // so we can filter the forecast list. Manual history rows with no
-      // transaction_id don't suppress any forecast row.
-      // Only filter out actually-posted history rows (isPosted=true and not
-      // excluded). This correctly covers bank imports, accepted forecast rows,
-      // and auto-accepted rows, while letting unposted rows reappear when the
-      // start date moves backward.
-      const postedKeys = new Set<string>(
-        historyData
-          .filter(h => !!h.transactionId && h.isPosted && !h.isExcluded)
-          .map(h => `${h.transactionId}|${formatDateForStorage(h.date)}`)
-      )
+      const { forecasts: forecastsData, forecastTxns: transactionsForecastData, lowBalance: lowBalanceData } =
+        buildForecast(inputs, createSafeDate(startDate), endDate)
 
-      // Generate forecast data on client side
-      const forecastsData = generateBalanceForecast(accountsData, transactionsData, createSafeDate(startDate), endDate, postedKeys, historyData)
-      // Pass history data so manual edit overrides are applied to forecast rows
-      const rawForecastTxns = generateForecastTransactions(
-        transactionsData, categoriesData, accountsData, createSafeDate(startDate), endDate, historyData
-      )
-      const transactionsForecastData = rawForecastTxns.filter(ftx => {
-        const key = `${ftx.transactionId}|${formatDateForStorage(ftx.date)}`
-        return !postedKeys.has(key)
-      })
-      const lowBalanceData = generateLowBalanceAnalysis(accountsData, forecastsData)
-      
       setForecasts(forecastsData)
       setTransactions(transactionsForecastData)
       setLowBalanceAnalysis(lowBalanceData)
-      
-      console.log('DEBUG - Generated Data:', { 
-        forecastsCount: forecastsData.length, 
-        transactionsCount: transactionsForecastData.length, 
-        lowBalanceCount: lowBalanceData.length 
-      })
-      
-      // Debug: Log first transaction structure
-      if (transactionsData.length > 0) {
-        console.log('DEBUG - First transaction structure:', transactionsData[0])
-        console.log('DEBUG - Available fields:', Object.keys(transactionsData[0]))
-      }
-      
+
     } catch (error) {
       console.error('Error loading forecast data:', error)
     } finally {
@@ -411,6 +371,36 @@ const Forecast: React.FC = () => {
 
   const [selectedTransactions, setSelectedTransactions] = useState<string[]>([])
   const [displayedTransactions, setDisplayedTransactions] = useState(100)
+
+  // Deep link: /forecast?focus=YYYY-MM-DD scrolls to the first row on or
+  // after that date, expanding pagination if needed, and highlights it
+  // briefly. The param is cleared so reloads don't re-scroll.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [highlightDate, setHighlightDate] = useState<string | null>(null)
+
+  useEffect(() => {
+    const focus = searchParams.get('focus')
+    if (!focus) return
+    if (loading || transactions.length === 0) return
+    const idx = transactions.findIndex(t => formatDateForStorage(t.date) >= focus)
+    // Clear immediately so the effect doesn't re-fire on pagination bumps.
+    setSearchParams({}, { replace: true })
+    if (idx === -1) return
+    const ymd = formatDateForStorage(transactions[idx].date)
+    if (idx >= displayedTransactions) {
+      setDisplayedTransactions(idx + 1)
+    }
+    // Wait a tick so a pagination bump renders the row before we scroll.
+    const scrollTimer = setTimeout(() => {
+      const el = document.querySelector(`[data-date="${ymd}"]`)
+      if (el) {
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        setHighlightDate(ymd)
+        setTimeout(() => setHighlightDate(null), 2500)
+      }
+    }, 50)
+    return () => clearTimeout(scrollTimer)
+  }, [searchParams, loading, transactions])
   
   // ---------- Multi-row edit helpers ----------
   const buildBufferFor = (transaction: ForecastTransaction): EditBuffer => {
@@ -769,18 +759,21 @@ const Forecast: React.FC = () => {
       const buf = editForms[transaction.id]
       const rowTotals = accountRunningTotalsByRow[transaction.id] || {}
       const originalTx = originalTransactions.find(tx => tx.id === transaction.transactionId)
-      const cardBg = isEditing
-        ? 'bg-blue-50 border-blue-200'
-        : transaction.isTransfer
-          ? 'bg-yellow-50 border-yellow-200'
-          : transaction.type === 'income'
-            ? 'bg-green-50 border-green-200'
-            : transaction.type === 'administrative'
-              ? 'bg-gray-100 border-gray-200'
-              : 'bg-white border-gray-200'
+      const cardYmd = formatDateForStorage(transaction.date)
+      const cardBg = highlightDate === cardYmd
+        ? 'bg-yellow-100 border-yellow-300'
+        : isEditing
+          ? 'bg-blue-50 border-blue-200'
+          : transaction.isTransfer
+            ? 'bg-yellow-50 border-yellow-200'
+            : transaction.type === 'income'
+              ? 'bg-green-50 border-green-200'
+              : transaction.type === 'administrative'
+                ? 'bg-gray-100 border-gray-200'
+                : 'bg-white border-gray-200'
 
       return (
-        <div key={transaction.id} className={`border rounded-lg p-3 shadow-sm ${cardBg}`}>
+        <div key={transaction.id} data-date={cardYmd} className={`border rounded-lg p-3 shadow-sm ${cardBg}`}>
           {/* Header row: checkbox + date + amount */}
           <div className="flex justify-between items-center mb-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -1070,42 +1063,49 @@ const Forecast: React.FC = () => {
           {lowBalanceAnalysis.length > 0 ? (
             lowBalanceAnalysis.map(analysis => {
               const lowest = analysis.overallLowest
-              const isNegative = lowest.balance < 0
+              const isBelowFloor = analysis.alertType === 'belowFloor'
+              const isNegative = !isBelowFloor && lowest.balance < 0
               const isFirstNegative = analysis.alertType === 'firstNegative'
+              const rowClass = isBelowFloor
+                ? 'bg-amber-50 border-amber-200'
+                : isNegative ? 'bg-red-50 border-red-200' : 'bg-white border-gray-200'
+              const nameClass = isBelowFloor ? 'text-amber-900' : isNegative ? 'text-red-900' : 'text-gray-900'
+              const detailClass = isBelowFloor ? 'text-amber-700' : isNegative ? 'text-red-700' : 'text-gray-600'
+              const balanceClass = isBelowFloor ? 'text-amber-600' : isNegative ? 'text-red-600' : 'text-gray-900'
 
               return (
                 <div
                   key={`${analysis.accountId}-${analysis.alertType}`}
-                  className={`flex items-center justify-between p-4 border rounded-lg ${
-                    isNegative ? 'bg-red-50 border-red-200' : 'bg-white border-gray-200'
-                  }`}
+                  className={`flex items-center justify-between p-4 border rounded-lg ${rowClass}`}
                 >
                   <div className="flex items-center space-x-3">
                     {isNegative && <div className="w-3 h-3 rounded-full bg-red-500"></div>}
+                    {isBelowFloor && <div className="w-3 h-3 rounded-full bg-amber-500"></div>}
                     <div>
-                      <p className={`font-medium ${
-                        isNegative ? 'text-red-900' : 'text-gray-900'
-                      }`}>
+                      <p className={`font-medium ${nameClass}`}>
                         {analysis.accountName}
                         {isNegative && (
                           <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-red-100 text-red-800">
                             {isFirstNegative ? 'First Negative' : 'Critical'}
                           </span>
                         )}
+                        {isBelowFloor && (
+                          <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800">
+                            Below Minimum
+                          </span>
+                        )}
                       </p>
-                      <p className={`text-sm ${
-                        isNegative ? 'text-red-700' : 'text-gray-600'
-                      }`}>
-                        {isFirstNegative
-                          ? `Balance goes negative on ${formatDateForDisplay(lowest.date)}`
-                          : `Balance drops to ${lowest.balance.toFixed(2)} on ${formatDateForDisplay(lowest.date)}`}
+                      <p className={`text-sm ${detailClass}`}>
+                        {isBelowFloor
+                          ? `Drops below minimum ($${(analysis.floor ?? 0).toFixed(2)}) on ${formatDateForDisplay(lowest.date)}`
+                          : isFirstNegative
+                            ? `Balance goes negative on ${formatDateForDisplay(lowest.date)}`
+                            : `Balance drops to ${lowest.balance.toFixed(2)} on ${formatDateForDisplay(lowest.date)}`}
                       </p>
                     </div>
                   </div>
                   <div className="text-right">
-                    <p className={`font-medium ${
-                      isNegative ? 'text-red-600' : 'text-gray-900'
-                    }`}>
+                    <p className={`font-medium ${balanceClass}`}>
                       ${lowest.balance.toFixed(2)}
                     </p>
                   </div>
@@ -1446,7 +1446,9 @@ const Forecast: React.FC = () => {
                     const buf = editForms[transaction.id]
                     const rowTotals = accountRunningTotalsByRow[transaction.id] || {}
                     const originalTx = originalTransactions.find(tx => tx.id === transaction.transactionId)
+                    const rowYmd = formatDateForStorage(transaction.date)
                     const rowClass = `border-b hover:bg-blue-50 ${
+                      highlightDate === rowYmd ? 'bg-yellow-100' :
                       isEditing ? 'bg-blue-50' :
                       transaction.isTransfer ? 'bg-yellow-50' :
                       transaction.type === 'income' ? 'bg-green-50' :
@@ -1455,7 +1457,7 @@ const Forecast: React.FC = () => {
                     }`
                     return (
                       <React.Fragment key={transaction.id}>
-                        <tr className={rowClass}>
+                        <tr className={rowClass} data-date={rowYmd}>
                           <td className="py-2 px-3 align-top">
                             <input
                               type="checkbox"

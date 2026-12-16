@@ -7,6 +7,10 @@ export interface Account {
   startingBalance: number
   currentBalance: number
   includeInLowBalanceAnalysis: boolean
+  minBalance?: number | null
+  goalBalance?: number | null
+  goalDate?: string | null
+  countAsCash?: boolean | null
   importSettings?: {
     dateFormat: string
     hasHeaders: boolean
@@ -23,9 +27,10 @@ export interface Account {
 export interface Category {
   id: string
   name: string
-  parentId?: string
+  parentId?: string | null
   color: string
   sortOrder: number
+  isFlexible?: boolean
   children?: Category[]
   createdAt?: string
 }
@@ -142,7 +147,8 @@ export interface BalanceForecast {
 export interface LowBalanceAnalysis {
   accountId: string
   accountName: string
-  alertType?: 'lowest' | 'firstNegative'
+  alertType?: 'lowest' | 'firstNegative' | 'belowFloor'
+  floor?: number
   lowestBalances: {
     date: Date
     balance: number

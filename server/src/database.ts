@@ -136,6 +136,11 @@ export class Database {
       'bank_description',
       'TEXT'
     )
+    await this.ensureColumn('accounts', 'min_balance', 'REAL')
+    await this.ensureColumn('accounts', 'goal_balance', 'REAL')
+    await this.ensureColumn('accounts', 'goal_date', 'DATE')
+    await this.ensureColumn('accounts', 'count_as_cash', 'INTEGER')
+    await this.ensureColumn('categories', 'is_flexible', 'INTEGER NOT NULL DEFAULT 0')
 
     // 2b) Recreate transaction_rules if it is using the old schema (missing
     //     the transaction_id column added in the Phase 3 rules engine).

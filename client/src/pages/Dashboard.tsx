@@ -1,7 +1,10 @@
 import React, { useState, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Capacitor } from '@capacitor/core'
 import { Account, BalanceForecast, Transaction, LowBalanceAnalysis } from '../types'
-import { accountsApi, transactionsApi, categoriesApi, historyApi, preferencesApi } from '../services/database'
+import { preferencesApi } from '../services/database'
+import { fetchForecastInputs, buildForecast, presetInclude, ForecastInputs, ForecastPreset } from '../utils/forecastModel'
+import { isCashAccount, cashOnHandAt, floorAt } from '../../../shared/forecast/floor'
 import { isTransactionOnDate } from '../../../shared/recurrence'
 import { createSafeDate, formatDateForDisplay, formatDateForStorage } from '../utils/dateUtils'
 import { AnalyticsWidget, BalanceForecastChart, SpendingTrendChart, MonthCompareChart } from '../components/analytics'
@@ -10,6 +13,7 @@ import type { MonthSeries } from '../components/analytics/MonthCompareChart'
 type CardId =
   | 'totalBalance'
   | 'lowestBalance'
+  | 'cashOnHand'
   | 'spendingByCategory'
   | 'accountBalances'
   | 'lowBalanceAlerts'
@@ -26,6 +30,7 @@ interface CardLayout {
 const CARD_TITLES: Record<CardId, string> = {
   totalBalance: 'Total Balance',
   lowestBalance: 'Lowest Balance',
+  cashOnHand: 'Cash on Hand',
   spendingByCategory: 'Spending by Category',
   accountBalances: 'Account Balances',
   lowBalanceAlerts: 'Low Balance Alerts',
@@ -39,6 +44,7 @@ const DEFAULT_LAYOUT: CardLayout[] = [
   { id: 'balanceForecast' },
   { id: 'totalBalance', half: true },
   { id: 'lowestBalance', half: true },
+  { id: 'cashOnHand' },
   { id: 'spendingByCategory', half: true },
   { id: 'accountBalances', half: true },
   { id: 'monthCompare' },
@@ -63,18 +69,30 @@ function mergeLayout(saved: unknown): CardLayout[] {
 }
 
 const Dashboard: React.FC = () => {
+  const navigate = useNavigate()
   const [accounts, setAccounts] = useState<Account[]>([])
   const [transactions, setTransactions] = useState<any[]>([])
   const [categories, setCategories] = useState<any[]>([])
   const [history, setHistory] = useState<any[]>([])
   const [forecasts, setForecasts] = useState<BalanceForecast[]>([])
+  const [forecastInputs, setForecastInputs] = useState<ForecastInputs | null>(null)
   const [loading, setLoading] = useState(true)
 
   // Chart controls
   const [chartStartDate, setChartStartDate] = useState(formatDateForStorage(new Date()))
+  // The plan's forecast start date — floors ramp from here; separate from the
+  // chart's view window (chartStartDate), which the user can move freely.
+  const [forecastStartDate, setForecastStartDate] = useState(formatDateForStorage(new Date()))
   const [chartMonths, setChartMonths] = useState(3)
   const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([])
   const [lowBalanceAnalysis, setLowBalanceAnalysis] = useState<LowBalanceAnalysis[]>([])
+  // Chart data + tooltip rows may be preset-filtered; the unfiltered results
+  // still drive Low Balance Alerts, Lowest Balance and Cash on Hand.
+  const [forecastPreset, setForecastPreset] = useState<ForecastPreset>('all')
+  const [forecastTxns, setForecastTxns] = useState<any[]>([])
+  const [unfilteredForecasts, setUnfilteredForecasts] = useState<BalanceForecast[]>([])
+  const [showCashOnHand, setShowCashOnHand] = useState(false)
+  const [showFloors, setShowFloors] = useState(true)
 
   // Account selection for bar chart
   const [barChartSelectedIds, setBarChartSelectedIds] = useState<string[]>([])
@@ -128,11 +146,22 @@ const Dashboard: React.FC = () => {
         const prefs = await preferencesApi.getAll()
         if (prefs['forecast_start_date']) {
           setChartStartDate(prefs['forecast_start_date'])
+          setForecastStartDate(prefs['forecast_start_date'])
           localStorage.setItem('forecastStartDate', prefs['forecast_start_date'])
         } else {
           const fallback = localStorage.getItem('forecastStartDate') || formatDateForStorage(new Date())
           setChartStartDate(fallback)
+          setForecastStartDate(fallback)
           await preferencesApi.set('forecast_start_date', fallback).catch(() => {})
+        }
+        if (prefs['dashboard_forecast_preset'] === 'essentials' || prefs['dashboard_forecast_preset'] === 'recurring') {
+          setForecastPreset(prefs['dashboard_forecast_preset'] as ForecastPreset)
+        }
+        if (prefs['dashboard_show_cash_on_hand']) {
+          setShowCashOnHand(prefs['dashboard_show_cash_on_hand'] === 'true')
+        }
+        if (prefs['dashboard_show_floors']) {
+          setShowFloors(prefs['dashboard_show_floors'] !== 'false')
         }
         if (prefs[LAYOUT_PREF_KEY]) {
           setLayout(mergeLayout(JSON.parse(prefs[LAYOUT_PREF_KEY])))
@@ -141,6 +170,7 @@ const Dashboard: React.FC = () => {
         console.error('[Dashboard] Failed to read preferences:', e)
         const fallback = localStorage.getItem('forecastStartDate') || formatDateForStorage(new Date())
         setChartStartDate(fallback)
+        setForecastStartDate(fallback)
       }
     }
     init()
@@ -153,7 +183,17 @@ const Dashboard: React.FC = () => {
         const prefs = await preferencesApi.getAll()
         if (prefs['forecast_start_date']) {
           setChartStartDate(prefs['forecast_start_date'])
+          setForecastStartDate(prefs['forecast_start_date'])
           localStorage.setItem('forecastStartDate', prefs['forecast_start_date'])
+        }
+        if (prefs['dashboard_forecast_preset'] === 'essentials' || prefs['dashboard_forecast_preset'] === 'recurring' || prefs['dashboard_forecast_preset'] === 'all') {
+          setForecastPreset(prefs['dashboard_forecast_preset'] as ForecastPreset)
+        }
+        if (prefs['dashboard_show_cash_on_hand']) {
+          setShowCashOnHand(prefs['dashboard_show_cash_on_hand'] === 'true')
+        }
+        if (prefs['dashboard_show_floors']) {
+          setShowFloors(prefs['dashboard_show_floors'] !== 'false')
         }
         if (prefs[LAYOUT_PREF_KEY]) {
           setLayout(mergeLayout(JSON.parse(prefs[LAYOUT_PREF_KEY])))
@@ -173,40 +213,39 @@ const Dashboard: React.FC = () => {
     loadDashboardData()
   }, [])
 
+  // Fetches data only — forecast computation lives in the single effect below
+  // so callers (mount, sync:pulled) can't observe stale chart-control state.
   const loadDashboardData = async ({ silent = false }: { silent?: boolean } = {}) => {
     try {
       if (!silent) setLoading(true)
-      const [accountsData, transactionsData, categoriesData, historyData] = await Promise.all([
-        accountsApi.getAll(),
-        transactionsApi.getAll(),
-        categoriesApi.getAll(),
-        historyApi.getAll({ limit: 1000, includeUnposted: false, includeExcluded: false })
-      ])
+
+      // Load all forecast inputs via the shared pipeline (same data the
+      // Forecast page sees — full transaction list, full history window).
+      // The window is date-independent: history is date-DESC/limit-1000, so a
+      // far end date is safe and keeps future one-time entries in the inputs
+      // when the user widens chartMonths.
+      const endDate = new Date()
+      endDate.setMonth(endDate.getMonth() + 61)
+      const inputs = await fetchForecastInputs(endDate)
+      const accountsData = inputs.accounts
 
       setAccounts(accountsData)
       // On silent refreshes keep the user's existing selections — only seed
       // defaults when nothing is selected yet.
       setBarChartSelectedIds(prev => prev.length ? prev : accountsData.map((a: any) => a.id))
       setTrendSelectedAccountIds(prev => prev.length ? prev : accountsData.map((a: any) => a.id))
-      setTransactions(transactionsData)
-      setCategories(categoriesData)
-      setHistory(historyData)
+      setTransactions(inputs.transactions)
+      setCategories(inputs.categories)
+      setForecastInputs(inputs)
+      // The spending charts consume only posted, non-excluded, non-suppressed
+      // rows (suppressed rows are deleted forecast occurrences, not spending).
+      setHistory(inputs.history.filter(h => h.isPosted && !h.isExcluded && !h.isSuppressed))
 
       // Default chart selection to checking accounts
       const checkingIds = accountsData
         .filter((a: any) => a.type === 'checking')
         .map((a: any) => a.id)
       setSelectedAccountIds(prev => prev.length ? prev : checkingIds)
-
-      // Generate forecast aligned to stored start date
-      const startDate = createSafeDate(chartStartDate)
-      const endDate = createSafeDate(chartStartDate)
-      endDate.setMonth(endDate.getMonth() + chartMonths)
-
-      const forecastsData = generateClientBalanceForecast(accountsData, transactionsData, startDate, endDate)
-      setForecasts(forecastsData)
-      const lowBalanceData = generateClientLowBalanceAnalysis(accountsData, forecastsData)
-      setLowBalanceAnalysis(lowBalanceData)
 
     } catch (error) {
       console.error('Error loading dashboard data:', error)
@@ -215,115 +254,47 @@ const Dashboard: React.FC = () => {
     }
   }
 
-  const regenerateForecasts = () => {
+  // Runs the unfiltered build (alerts + cards) and, when a preset is active,
+  // a second filtered build for the chart and its tooltip rows.
+  const applyForecastResults = (inputs: ForecastInputs, startDate: Date, endDate: Date) => {
+    const floorStart = createSafeDate(forecastStartDate)
+    const full = buildForecast(inputs, startDate, endDate, undefined, floorStart)
+    const include = presetInclude(forecastPreset, inputs.categories)
+    const chart = include ? buildForecast(inputs, startDate, endDate, include, floorStart) : full
+    setForecasts(chart.forecasts)
+    setForecastTxns(chart.forecastTxns)
+    setUnfilteredForecasts(full.forecasts)
+    setLowBalanceAnalysis(full.lowBalance)
+  }
+
+  // Single compute pass: runs whenever inputs or any chart control changes.
+  useEffect(() => {
+    if (!forecastInputs) return
     const startDate = createSafeDate(chartStartDate)
     const endDate = createSafeDate(chartStartDate)
     endDate.setMonth(endDate.getMonth() + chartMonths)
-    const forecastsData = generateClientBalanceForecast(accounts, transactions, startDate, endDate)
-    setForecasts(forecastsData)
-    const lowBalanceData = generateClientLowBalanceAnalysis(accounts, forecastsData)
-    setLowBalanceAnalysis(lowBalanceData)
+    applyForecastResults(forecastInputs, startDate, endDate)
+  }, [forecastInputs, chartStartDate, chartMonths, forecastStartDate, forecastPreset])
+
+  const selectForecastPreset = (preset: ForecastPreset) => {
+    setForecastPreset(preset)
+    preferencesApi.set('dashboard_forecast_preset', preset).catch((e: any) => {
+      console.error('[Dashboard] Failed to save forecast preset:', e)
+    })
   }
 
-  // Regenerate when chart controls change
-  useEffect(() => {
-    if (accounts.length && transactions.length) regenerateForecasts()
-  }, [chartStartDate, chartMonths])
-
-  // Client-side forecast generation functions
-  const generateClientBalanceForecast = (accounts: any[], transactions: any[], startDate: Date, endDate: Date): BalanceForecast[] => {
-    const forecasts: BalanceForecast[] = []
-    const currentDate = new Date(startDate)
-
-    // Initialize account balances from current balances
-    const accountBalances: { [key: string]: number } = {}
-    accounts.forEach(account => {
-      accountBalances[account.id] = account.currentBalance || 0
+  const toggleCashOnHand = (on: boolean) => {
+    setShowCashOnHand(on)
+    preferencesApi.set('dashboard_show_cash_on_hand', on ? 'true' : 'false').catch((e: any) => {
+      console.error('[Dashboard] Failed to save cash-on-hand pref:', e)
     })
-
-    // Generate daily forecasts
-    while (currentDate <= endDate) {
-      // Calculate daily balance changes using the shared recurrence engine
-      const dailyTransactions = transactions.filter(t =>
-        isTransactionOnDate(t, currentDate)
-      )
-
-      // Update account balances
-      dailyTransactions.forEach(tx => {
-        accountBalances[tx.accountId] = (accountBalances[tx.accountId] || 0) + tx.amount
-      })
-
-      // Create forecast entry
-      const totalBalance = Object.values(accountBalances).reduce((sum, balance) => sum + balance, 0)
-      const forecast: BalanceForecast = {
-        date: new Date(currentDate),
-        totalBalance,
-        netWorth: totalBalance,
-        lowestBalanceAccounts: [],
-        accountBalances: accounts.map(account => ({
-          accountId: account.id,
-          accountName: account.name,
-          balance: accountBalances[account.id] || 0,
-          change: 0 // Simplified - would calculate actual change from previous day
-        }))
-      }
-
-      forecasts.push(forecast)
-      currentDate.setDate(currentDate.getDate() + 1)
-    }
-
-    return forecasts
   }
 
-  const generateClientLowBalanceAnalysis = (accounts: any[], forecasts: BalanceForecast[]): LowBalanceAnalysis[] => {
-    const analyses: LowBalanceAnalysis[] = []
-
-    accounts.forEach(account => {
-      if (!account.includeInLowBalanceAnalysis) return
-
-      const accountBalances = forecasts.map(forecast => ({
-        date: forecast.date,
-        balance: forecast.accountBalances.find(ab => ab.accountId === account.id)?.balance || 0
-      }))
-
-      const lowestBalances = [...accountBalances]
-        .sort((a, b) => a.balance - b.balance)
-        .slice(0, 5)
-
-      const overallLowest = lowestBalances[0]
-
-      analyses.push({
-        accountId: account.id,
-        accountName: account.name,
-        alertType: 'lowest',
-        lowestBalances: lowestBalances as any,
-        overallLowest: overallLowest ? {
-          date: overallLowest.date,
-          balance: overallLowest.balance
-        } as any : {
-          date: new Date(),
-          balance: 0
-        } as any
-      })
-
-      if (overallLowest && overallLowest.balance < 0) {
-        const firstNegative = accountBalances.find(b => b.balance < 0)
-        if (firstNegative) {
-          analyses.push({
-            accountId: account.id,
-            accountName: account.name,
-            alertType: 'firstNegative',
-            lowestBalances: lowestBalances as any,
-            overallLowest: {
-              date: firstNegative.date,
-              balance: firstNegative.balance
-            } as any
-          })
-        }
-      }
+  const toggleFloors = (on: boolean) => {
+    setShowFloors(on)
+    preferencesApi.set('dashboard_show_floors', on ? 'true' : 'false').catch((e: any) => {
+      console.error('[Dashboard] Failed to save floors pref:', e)
     })
-
-    return analyses.sort((a, b) => a.overallLowest.date.getTime() - b.overallLowest.date.getTime())
   }
 
   // Monthly amount calculation (mirrors Budget.tsx logic)
@@ -533,7 +504,7 @@ const Dashboard: React.FC = () => {
               }
               let minTotal = Infinity
               let minDate = new Date()
-              forecasts.forEach(f => {
+              unfilteredForecasts.forEach(f => {
                 const dailyTotal = monitored.reduce((sum, acc) => {
                   const ab = f.accountBalances.find(b => b.accountId === acc.id)
                   return sum + (ab?.balance || 0)
@@ -555,6 +526,67 @@ const Dashboard: React.FC = () => {
                   <p className="text-sm text-gray-500 mt-1">
                     {monitored.length} monitored account{monitored.length === 1 ? '' : 's'} &middot; {minDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                   </p>
+                </>
+              )
+            })()}
+          </div>
+        )
+
+      case 'cashOnHand':
+        return (
+          <div className="card">
+            <h3 className="text-lg font-medium text-gray-900 mb-2">Cash on Hand</h3>
+            {(() => {
+              const cashAccounts = accounts.filter(a => isCashAccount(a))
+              if (cashAccounts.length === 0) {
+                return (
+                  <p className="text-sm text-gray-500 mt-1">
+                    No accounts count as cash on hand — enable it in Setup &rarr; Accounts.
+                  </p>
+                )
+              }
+              const floorStart = createSafeDate(forecastStartDate)
+              const today = unfilteredForecasts[0]
+              if (!today) {
+                return <p className="text-sm text-gray-500 mt-1">No forecast data yet</p>
+              }
+              const todayCash = cashOnHandAt(accounts, today.accountBalances, today.date, floorStart)
+              let minCash = Infinity
+              let minCashDate = today.date
+              unfilteredForecasts.forEach(f => {
+                const c = cashOnHandAt(accounts, f.accountBalances, f.date, floorStart)
+                if (c < minCash) {
+                  minCash = c
+                  minCashDate = f.date
+                }
+              })
+              return (
+                <>
+                  <p className={`text-3xl font-bold ${todayCash >= 0 ? 'text-blue-600' : 'text-red-600'}`}>
+                    ${todayCash.toFixed(2)}
+                  </p>
+                  <p className="text-sm text-gray-500 mt-1">
+                    Lowest ahead: ${minCash.toFixed(2)} on {minCashDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                  </p>
+                  <div className="flex flex-wrap gap-2 mt-3">
+                    {cashAccounts.map(a => {
+                      const bal = today.accountBalances.find(b => b.accountId === a.id)?.balance ?? 0
+                      const floor = floorAt(a, today.date, floorStart) ?? 0
+                      const net = bal - floor
+                      return (
+                        <span
+                          key={a.id}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gray-100 text-xs text-gray-700"
+                          title={floor ? `${a.name} minimum $${floor.toFixed(2)}` : a.name}
+                        >
+                          <span className="font-medium">{a.name}</span>
+                          <span className={net >= 0 ? 'text-green-600' : 'text-amber-600'}>
+                            {net >= 0 ? '+' : '−'}${Math.abs(net).toFixed(2)}
+                          </span>
+                        </span>
+                      )
+                    })}
+                  </div>
                 </>
               )
             })()}
@@ -661,42 +693,49 @@ const Dashboard: React.FC = () => {
               {lowBalanceAnalysis.length > 0 ? (
                 lowBalanceAnalysis.map(analysis => {
                   const lowest = analysis.overallLowest
-                  const isNegative = lowest.balance < 0
+                  const isBelowFloor = analysis.alertType === 'belowFloor'
+                  const isNegative = !isBelowFloor && lowest.balance < 0
                   const isFirstNegative = analysis.alertType === 'firstNegative'
+                  const rowClass = isBelowFloor
+                    ? 'bg-amber-50 border-amber-200'
+                    : isNegative ? 'bg-red-50 border-red-200' : 'bg-white border-gray-200'
+                  const nameClass = isBelowFloor ? 'text-amber-900' : isNegative ? 'text-red-900' : 'text-gray-900'
+                  const detailClass = isBelowFloor ? 'text-amber-700' : isNegative ? 'text-red-700' : 'text-gray-600'
+                  const balanceClass = isBelowFloor ? 'text-amber-600' : isNegative ? 'text-red-600' : 'text-gray-900'
 
                   return (
                     <div
                       key={`${analysis.accountId}-${analysis.alertType}`}
-                      className={`flex items-center justify-between p-4 border rounded-lg ${
-                        isNegative ? 'bg-red-50 border-red-200' : 'bg-white border-gray-200'
-                      }`}
+                      className={`flex items-center justify-between p-4 border rounded-lg ${rowClass}`}
                     >
                       <div className="flex items-center space-x-3">
                         {isNegative && <div className="w-3 h-3 rounded-full bg-red-500"></div>}
+                        {isBelowFloor && <div className="w-3 h-3 rounded-full bg-amber-500"></div>}
                         <div>
-                          <p className={`font-medium ${
-                            isNegative ? 'text-red-900' : 'text-gray-900'
-                          }`}>
+                          <p className={`font-medium ${nameClass}`}>
                             {analysis.accountName}
                             {isNegative && (
                               <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-red-100 text-red-800">
                                 {isFirstNegative ? 'First Negative' : 'Critical'}
                               </span>
                             )}
+                            {isBelowFloor && (
+                              <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800">
+                                Below Minimum
+                              </span>
+                            )}
                           </p>
-                          <p className={`text-sm ${
-                            isNegative ? 'text-red-700' : 'text-gray-600'
-                          }`}>
-                            {isFirstNegative
-                              ? `Balance goes negative on ${formatDateForDisplay(lowest.date)}`
-                              : `Balance drops to ${lowest.balance.toFixed(2)} on ${formatDateForDisplay(lowest.date)}`}
+                          <p className={`text-sm ${detailClass}`}>
+                            {isBelowFloor
+                              ? `Drops below minimum ($${(analysis.floor ?? 0).toFixed(2)}) on ${formatDateForDisplay(lowest.date)}`
+                              : isFirstNegative
+                                ? `Balance goes negative on ${formatDateForDisplay(lowest.date)}`
+                                : `Balance drops to ${lowest.balance.toFixed(2)} on ${formatDateForDisplay(lowest.date)}`}
                           </p>
                         </div>
                       </div>
                       <div className="text-right">
-                        <p className={`font-medium ${
-                          isNegative ? 'text-red-600' : 'text-gray-900'
-                        }`}>
+                        <p className={`font-medium ${balanceClass}`}>
                           ${lowest.balance.toFixed(2)}
                         </p>
                       </div>
@@ -789,7 +828,7 @@ const Dashboard: React.FC = () => {
             </div>
 
             {/* Per-account checkboxes */}
-            <div className="flex flex-wrap gap-x-4 gap-y-1 mb-4">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 mb-3">
               {accounts.map(a => (
                 <label key={a.id} className="flex items-center gap-1.5 cursor-pointer select-none">
                   <input
@@ -809,11 +848,58 @@ const Dashboard: React.FC = () => {
               ))}
             </div>
 
+            {/* Forecast preset + series toggles */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-1">
+              <div className="flex bg-gray-100 rounded-lg p-0.5">
+                {([
+                  ['all', 'All'],
+                  ['essentials', 'Essentials only'],
+                  ['recurring', 'Recurring only'],
+                ] as const).map(([p, label]) => (
+                  <button
+                    key={p}
+                    onClick={() => selectForecastPreset(p)}
+                    className={`px-3 py-1 text-xs rounded-md transition-colors ${
+                      forecastPreset === p
+                        ? 'bg-white text-gray-900 shadow-sm'
+                        : 'text-gray-500 hover:text-gray-700'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                  checked={showCashOnHand}
+                  onChange={e => toggleCashOnHand(e.target.checked)}
+                />
+                <span className="text-xs text-gray-700">Show cash on hand</span>
+              </label>
+              <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                  checked={showFloors}
+                  onChange={e => toggleFloors(e.target.checked)}
+                />
+                <span className="text-xs text-gray-700">Show minimums</span>
+              </label>
+            </div>
+            <p className="text-xs text-gray-500 mb-3">Filters change the chart only — Low Balance Alerts always use your full plan.</p>
+
             <BalanceForecastChart
               data={forecasts}
               accounts={accounts}
               selectedAccountIds={selectedAccountIds}
+              forecastStart={createSafeDate(forecastStartDate)}
+              forecastTxns={forecastTxns}
               height={Capacitor.isNativePlatform() ? 400 : 540}
+              showFloors={showFloors}
+              showCashOnHand={showCashOnHand}
+              onOpenInForecast={ymd => navigate(`/forecast?focus=${ymd}`)}
             />
           </div>
         )
