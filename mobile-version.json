@@ -3,5 +3,5 @@
     "versionCode":  10220,
     "downloadUrl":  "https://github.com/Agidyne84/money-weather-releases/releases/download/v1.1.120/app-release.apk",
     "force":  false,
-    "releaseNotes":  "Blocks the Android file-picker (SAF) OneDrive path that was overwriting the cloud backup with an empty {} file. Use Connect OneDrive in Cloud Sync settings for the direct connection."
+    "releaseNotes":  "Balance Forecast overhaul: account minimum and goal balances, cash on hand, lowest-point markers, tap-for-details crosshair, Essentials/Recurring views, flexible categories, and a Suggestions & Feedback form. Dashboard and Forecast balances now always match."
 }
