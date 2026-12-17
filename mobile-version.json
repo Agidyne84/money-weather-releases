@@ -1,7 +1,7 @@
 {
-    "version":  "1.1.120",
-    "versionCode":  10220,
-    "downloadUrl":  "https://github.com/Agidyne84/money-weather-releases/releases/download/v1.1.120/app-release.apk",
+    "version":  "1.1.121",
+    "versionCode":  10221,
+    "downloadUrl":  "https://github.com/Agidyne84/money-weather-releases/releases/download/v1.1.121/app-release.apk",
     "force":  false,
     "releaseNotes":  "Balance Forecast card restyled as the featured card at its original size, monthly budget goal line on the Monthly Spending Comparison chart, and a new category editor where every field edits and saves directly."
 }
