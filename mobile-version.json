@@ -3,5 +3,5 @@
     "versionCode":  10220,
     "downloadUrl":  "https://github.com/Agidyne84/money-weather-releases/releases/download/v1.1.120/app-release.apk",
     "force":  false,
-    "releaseNotes":  "Balance Forecast overhaul: account minimum and goal balances, cash on hand, lowest-point markers, tap-for-details crosshair, Essentials/Recurring views, flexible categories, and a Suggestions & Feedback form. Dashboard and Forecast balances now always match."
+    "releaseNotes":  "Balance Forecast card restyled as the featured card at its original size, monthly budget goal line on the Monthly Spending Comparison chart, and a new category editor where every field edits and saves directly."
 }

@@ -419,7 +419,9 @@ const Dashboard: React.FC = () => {
     const dailyTotals = new Map<string, number>()
     history.forEach(h => {
       if (h.isExcluded) return
-      if (h.type !== 'expense' && h.type !== 'administrative') return
+      // Like-for-like with the Budget page's Spent total: expenses only, no
+      // transfers (a credit-card payment would double-count otherwise).
+      if (h.type !== 'expense' || h.isTransfer) return
       const key = formatDateForStorage(new Date(h.date))
       dailyTotals.set(key, (dailyTotals.get(key) || 0) + Math.abs(h.amount))
     })
@@ -752,7 +754,12 @@ const Dashboard: React.FC = () => {
           </div>
         )
 
-      case 'monthCompare':
+      case 'monthCompare': {
+        // Total monthly budgeted spending — same definition as the Budget
+        // page's "Total Budget" (active expense items, transfers excluded).
+        const monthlyBudget = transactions
+          .filter((t: any) => t.type === 'expense' && t.isActive && !t.isTransfer)
+          .reduce((s: number, t: any) => s + Math.abs(getTransactionMonthlyAmount(t)), 0)
         return (
           <div className="card">
             <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
@@ -769,34 +776,69 @@ const Dashboard: React.FC = () => {
                 </select>
               </div>
             </div>
-            <MonthCompareChart series={getMonthCompareSeries(compareMonths)} height={320} />
+            <MonthCompareChart series={getMonthCompareSeries(compareMonths)} height={320} budget={monthlyBudget} />
           </div>
         )
+      }
 
-      case 'balanceForecast':
+      case 'balanceForecast': {
+        // Header pill: lowest selected balance anywhere in the chart window.
+        const selectedSet = new Set(selectedAccountIds)
+        let lowVal = Infinity
+        let lowName = ''
+        let lowDate: Date | null = null
+        forecasts.forEach(f => {
+          f.accountBalances.forEach(ab => {
+            if (selectedSet.has(ab.accountId) && ab.balance < lowVal) {
+              lowVal = ab.balance
+              lowName = accounts.find(a => a.id === ab.accountId)?.name ?? ''
+              lowDate = f.date
+            }
+          })
+        })
+        const hasLow = lowDate !== null && isFinite(lowVal)
+
         return (
-          <div className="card">
-            <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
-              <h3 className="text-lg font-medium text-gray-900">Balance Forecast</h3>
-              <div className="flex flex-wrap gap-2 items-center">
-                <input
-                  type="date"
-                  className="input text-xs"
-                  value={chartStartDate}
-                  min={chartStartDate}
-                  onChange={e => setChartStartDate(e.target.value)}
-                />
-                <select
-                  className="input text-xs"
-                  value={chartMonths}
-                  onChange={e => setChartMonths(Number(e.target.value))}
-                >
-                  {[1,2,3,6,12,18,24,36,48,60].map(m => (
-                    <option key={m} value={m}>{m} month{m === 1 ? '' : 's'}</option>
-                  ))}
-                </select>
+          <div className="bg-white rounded-xl shadow-lg ring-2 ring-blue-500/60 overflow-hidden">
+            {/* Header band */}
+            <div className="bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-6 py-4">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <svg className="w-6 h-6 text-blue-100 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 17l6-6 4 4 8-8" />
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7h6v6" />
+                </svg>
+                <div className="min-w-0">
+                  <h3 className="text-xl font-semibold">Balance Forecast</h3>
+                  <p className="text-sm text-blue-100">Projected balances from your budget</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 ml-auto">
+                  {hasLow && (
+                    <span className={`bg-white/15 rounded-full px-3 py-1 text-sm inline-flex items-center gap-1.5 ${lowVal < 0 ? 'text-red-100 font-semibold' : 'text-white'}`}>
+                      {lowVal < 0 && <span className="w-2 h-2 rounded-full bg-red-400 inline-block" />}
+                      Lowest in view: {lowVal < 0 ? '−' : ''}${Math.abs(lowVal).toFixed(2)} · {lowName} · {lowDate!.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                    </span>
+                  )}
+                  <input
+                    type="date"
+                    className="text-xs text-gray-900 bg-white border-0 rounded-md px-2 py-1 focus:outline-none focus:ring-2 focus:ring-white/60"
+                    value={chartStartDate}
+                    min={chartStartDate}
+                    onChange={e => setChartStartDate(e.target.value)}
+                  />
+                  <select
+                    className="text-xs text-gray-900 bg-white border-0 rounded-md px-2 py-1 focus:outline-none focus:ring-2 focus:ring-white/60"
+                    value={chartMonths}
+                    onChange={e => setChartMonths(Number(e.target.value))}
+                  >
+                    {[1,2,3,6,12,18,24,36,48,60].map(m => (
+                      <option key={m} value={m}>{m} month{m === 1 ? '' : 's'}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
+
+            <div className="p-6">
 
             {/* Account presets */}
             <div className="flex flex-wrap gap-2 mb-3">
@@ -896,13 +938,15 @@ const Dashboard: React.FC = () => {
               selectedAccountIds={selectedAccountIds}
               forecastStart={createSafeDate(forecastStartDate)}
               forecastTxns={forecastTxns}
-              height={Capacitor.isNativePlatform() ? 400 : 540}
+              height={320}
               showFloors={showFloors}
               showCashOnHand={showCashOnHand}
               onOpenInForecast={ymd => navigate(`/forecast?focus=${ymd}`)}
             />
+            </div>
           </div>
         )
+      }
 
       case 'spendingTrend':
         return (
